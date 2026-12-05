@@ -3,14 +3,13 @@ package co.edu.umb.foodies.backend.security.jwt;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtParser;
 import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.SignatureAlgorithm;
-import io.jsonwebtoken.UnsupportedJwtException;
 import io.jsonwebtoken.security.Keys;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.nio.charset.StandardCharsets;
-import java.security.Key;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.SecretKeySpec;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
@@ -22,7 +21,7 @@ import java.util.UUID;
 @Component
 public class JwtUtil {
 
-    private final Key key;
+    private final SecretKey key;
     private final JwtParser parser;
     private final long expirationMs;
 
@@ -31,8 +30,14 @@ public class JwtUtil {
         if (expirationMs < 1000) {
             throw new IllegalArgumentException("La vigencia del JWT debe ser al menos de un segundo");
         }
-        this.key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
-        this.parser = Jwts.parserBuilder().setSigningKey(key).build();
+        byte[] secretBytes = secret.getBytes(StandardCharsets.UTF_8);
+        // Validate the same key length and retain the exact legacy UTF-8 key for HS256.
+        Keys.hmacShaKeyFor(secretBytes);
+        this.key = new SecretKeySpec(secretBytes, "HmacSHA256");
+        this.parser = Jwts.parser().verifyWith(key)
+                .sig().clear().add(Jwts.SIG.HS256).and()
+                .zip().clear().and()
+                .build();
         this.expirationMs = expirationMs;
     }
 
@@ -44,25 +49,21 @@ public class JwtUtil {
         Instant issuedAt = Instant.now();
         Instant expiresAt = issuedAt.plusMillis(expirationMs).truncatedTo(ChronoUnit.SECONDS);
         String token = Jwts.builder()
-                .setId(UUID.randomUUID().toString())
-                .setSubject(userId)
+                .id(UUID.randomUUID().toString())
+                .subject(userId)
                 .claim("userId", userId)
                 .claim("email", email)
                 .claim("role", role)
                 .claim("accountType", accountType)
-                .setIssuedAt(Date.from(issuedAt))
-                .setExpiration(Date.from(expiresAt))
-                .signWith(key, SignatureAlgorithm.HS256)
+                .issuedAt(Date.from(issuedAt))
+                .expiration(Date.from(expiresAt))
+                .signWith(key, Jwts.SIG.HS256)
                 .compact();
         return new IssuedToken(token, expiresAt);
     }
 
     public Claims parse(String token) {
-        var jwt = parser.parseClaimsJws(token);
-        if (!SignatureAlgorithm.HS256.getValue().equals(jwt.getHeader().getAlgorithm())) {
-            throw new UnsupportedJwtException("Algoritmo de firma JWT no admitido");
-        }
-        return jwt.getBody();
+        return parser.parseSignedClaims(token).getPayload();
     }
 
     public String sessionTokenKey(String token) {

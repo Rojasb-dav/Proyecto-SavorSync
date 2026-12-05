@@ -40,6 +40,7 @@ class CloudinaryV33Test {
     void cloudinaryHttpClientUsesManagedCommonsLoggingAgainstLocalServer() throws Exception {
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         var upload = new AtomicReference<String>();
+        var destroy = new AtomicReference<String>();
         server.createContext("/v1_1/fixture/image/upload", exchange -> {
             try (exchange) {
                 upload.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
@@ -51,18 +52,56 @@ class CloudinaryV33Test {
                 exchange.getResponseBody().write(response);
             }
         });
+        server.createContext("/v1_1/fixture/image/destroy", exchange -> {
+            try (exchange) {
+                destroy.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+                byte[] response = "{\"result\":\"ok\"}".getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().set("Content-Type", "application/json");
+                exchange.sendResponseHeaders(200, response.length);
+                exchange.getResponseBody().write(response);
+            }
+        });
         server.start();
         try {
             var cloudinary = new Cloudinary(Map.of("cloud_name", "fixture", "api_key", "test-only",
                     "api_secret", "test-only", "upload_prefix", "http://127.0.0.1:" + server.getAddress().getPort()));
             assertThat(cloudinary.cloudinaryApiUrl("upload", Map.of()))
                     .startsWith("http://127.0.0.1:");
-            assertThat(new CloudinaryService(cloudinary, "foodies")
-                    .uploadFile(new byte[] {1, 2}, "png").publicId()).isEqualTo("local-upload");
-            assertThat(upload.get()).contains("name=\"asset_folder\"", "foodies", "name=\"file\"");
+            var service = new CloudinaryService(cloudinary, "foodies");
+            assertThat(service.uploadFile(new byte[]{1, 2}, "png").publicId()).isEqualTo("local-upload");
+            assertThat(upload.get()).contains("name=\"asset_folder\"", "foodies", "name=\"file\"",
+                    "name=\"signature\"", "name=\"timestamp\"");
+            service.deleteUploadedAsset("local-upload");
+            assertThat(destroy.get()).contains("public_id", "local-upload", "signature", "timestamp");
             assertThat(org.apache.commons.logging.LogFactory.class.getProtectionDomain()
                     .getCodeSource().getLocation().toExternalForm()).endsWith("/commons-logging-1.3.6.jar");
         } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void localProviderResponseHonorsTheSdkReadTimeout() throws Exception {
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        var responseAllowed = new java.util.concurrent.CountDownLatch(1);
+        server.createContext("/v1_1/fixture/image/upload", exchange -> {
+            try (exchange) {
+                exchange.getRequestBody().transferTo(java.io.OutputStream.nullOutputStream());
+                responseAllowed.await(2, java.util.concurrent.TimeUnit.SECONDS);
+                exchange.sendResponseHeaders(503, -1);
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        server.start();
+        try {
+            var sdk = new Cloudinary(Map.of("cloud_name", "fixture", "api_key", "test-only",
+                    "api_secret", "test-only", "timeout", 1,
+                    "upload_prefix", "http://127.0.0.1:" + server.getAddress().getPort()));
+            assertThatThrownBy(() -> sdk.uploader().upload(new byte[]{1, 2}, Map.of()))
+                    .isInstanceOf(java.net.SocketTimeoutException.class);
+        } finally {
+            responseAllowed.countDown();
             server.stop(0);
         }
     }

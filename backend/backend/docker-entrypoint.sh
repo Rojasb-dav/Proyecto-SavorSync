@@ -101,4 +101,4 @@ if printf '%s\n' "${SPRING_PROFILES_ACTIVE:-}" | LC_ALL=C grep -Eq '(^|,)[[:spac
     "--spring.jpa.hibernate.ddl-auto=validate" "--spring.flyway.enabled=false"
 fi
 
-exec java -XX:MaxRAMPercentage=65 -jar /app/backend.jar "$@"
+exec java -XX:MaxRAMPercentage=65 -XX:TieredStopAtLevel=1 -jar /app/backend.jar "$@"

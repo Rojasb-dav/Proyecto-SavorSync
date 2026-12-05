@@ -2,6 +2,12 @@
 
 Registro de cambios, decisiones y resultados de verificación de SavorSync. El [README](README.md) describe el estado vigente. Las cifras siguientes provienen de los informes de cada iteración.
 
+## 2026-12-05 · V3.6-C · Seguridad complementaria y rendimiento
+
+Base aprobada [`013bf56`](https://github.com/Rojasb-dav/Proyecto-SavorSync/commit/013bf560d76aa076f00bbdcf663f3fa933dc8f47). El candidato conserva el stack central y actualiza JJWT a 0.13.0, Cloudinary Java a 2.6.0 con HttpClient 5 y OpenSSL de Jammy mediante un parche dirigido. Se acotaron entradas JSON y se conservan V1–V6, el guard de producción, TLS, las huellas de sesión y los contratos válidos de Web y Android. La JVM limita el compilador escalonado a C1 para reducir el coste de arranque con CPU limitada.
+
+Pasaron 116 pruebas Java en MySQL 8.0.46 y 116 en 8.4.13, todas sin fallos ni omisiones, y 41 comprobaciones del entrypoint. La imagen Linux validó el historial de Flyway y reprodujo los contratos HTTP con datos sintéticos y JWT interoperables con V3.6-B. La matriz de arranque y el dictamen de despliegue figuran en el [informe V3.6-C](docs/audits/V3.6-C/IMPLEMENTACION_Y_EVIDENCIAS.md). P0 sigue abierto.
+
 ## 2026-12-05 · V3.6-B · Actualización del stack central
 
 Base aprobada [`52c21f1`](https://github.com/Rojasb-dav/Proyecto-SavorSync/commit/52c21f16eb9380c2674ae1a139a70b68c244484a). El candidato usa Java 17 y Gradle 9.4.1 con Spring Boot 4.1.3, Tomcat 11.0.29, Hibernate 7.4.15.Final, Flyway 12.4.0 y Connector/J 26.10.0. MVC serializa con Jackson 3 y JJWT mantiene Jackson 2. El guard de producción conserva sus dos etapas y V1–V6 se mantienen intactas.

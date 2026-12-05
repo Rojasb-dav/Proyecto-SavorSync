@@ -69,6 +69,7 @@ class SessionMySqlTest {
     private static final String JWT_SECRET = UUID.randomUUID().toString() + UUID.randomUUID();
 
     @Autowired private TestRestTemplate http;
+    @Autowired private jakarta.servlet.ServletContext servletContext;
     @Autowired private EntityManagerFactory entityManagerFactory;
     @Autowired private Environment environment;
     @Autowired private org.springframework.transaction.support.TransactionTemplate transaction;
@@ -704,6 +705,47 @@ class SessionMySqlTest {
         assertThat(preflight.getHeaders().getAccessControlAllowHeaders())
                 .contains("Authorization", "Content-Type", "X-Platform");
         assertThat(preflight.getHeaders().getVary()).contains("Origin");
+
+        clearInvocations(cloudinary);
+        var tempDir = (java.io.File) servletContext.getAttribute(jakarta.servlet.ServletContext.TEMPDIR);
+        var before = multipartTempFiles(tempDir.toPath());
+        for (int part = 0; part < 50; part++) {
+            multipart.add("extra" + part, "fixture");
+        }
+        var rejected = http.postForEntity("/api/v1/files/upload", new HttpEntity<>(multipart, uploadHeaders),
+                tools.jackson.databind.JsonNode.class);
+        assertThat(rejected.getStatusCode()).isEqualTo(HttpStatus.CONTENT_TOO_LARGE);
+        assertThat(rejected.getBody().path("code").asText()).isEqualTo("PAYLOAD_TOO_LARGE");
+        verifyNoInteractions(cloudinary);
+        assertThat(multipartTempFiles(tempDir.toPath())).containsExactlyInAnyOrderElementsOf(before);
+    }
+
+    private static List<String> multipartTempFiles(java.nio.file.Path directory) throws java.io.IOException {
+        try (var paths = java.nio.file.Files.walk(directory)) {
+            return paths.filter(path -> path.getFileName().toString().startsWith("upload_"))
+                    .map(java.nio.file.Path::toString).toList();
+        }
+    }
+
+    @Test
+    void rejectsExcessiveJsonNestingAndPreservesSecurityHeaders() {
+        RegisteredUser author = registerAndVerify("jsonLimit", "foodie");
+        HttpHeaders request = headers(author.token());
+        request.setContentType(org.springframework.http.MediaType.APPLICATION_JSON);
+        var malformed = http.postForEntity("/api/v1/posts",
+                new HttpEntity<>("{\"unknown\":" + "[".repeat(65) + "0" + "]".repeat(65) + "}", request),
+                tools.jackson.databind.JsonNode.class);
+        assertThat(malformed.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(malformed.getBody().path("code").asText()).isEqualTo("VALIDATION_ERROR");
+        var forbidden = http.exchange("/api/v1/restaurants/not-owned/status", HttpMethod.PUT,
+                new HttpEntity<>("{}", request), String.class);
+        assertThat(forbidden.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        var unauthorized = http.getForEntity("/api/v1/reservations", String.class);
+        assertThat(unauthorized.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        for (var response : List.of(malformed, forbidden, unauthorized)) {
+            assertThat(response.getHeaders().getCacheControl()).contains("no-store");
+            assertThat(response.getHeaders().getFirst("X-Content-Type-Options")).isEqualTo("nosniff");
+        }
     }
 
     @Test

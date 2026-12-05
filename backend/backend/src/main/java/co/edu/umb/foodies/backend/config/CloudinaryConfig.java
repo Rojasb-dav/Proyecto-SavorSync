@@ -9,6 +9,8 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 public class CloudinaryConfig {
 
+    private static final int SDK_TIMEOUT_SECONDS = 15;
+
     @Value("${cloudinary.cloud-name}")
     private String cloudName;
 
@@ -23,7 +25,8 @@ public class CloudinaryConfig {
         return new Cloudinary(ObjectUtils.asMap(
                 "cloud_name", cloudName,
                 "api_key", apiKey,
-                "api_secret", apiSecret
+                "api_secret", apiSecret,
+                "timeout", SDK_TIMEOUT_SECONDS
         ));
     }
 }

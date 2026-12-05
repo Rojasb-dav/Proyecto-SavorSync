@@ -2,7 +2,7 @@
 
 SavorSync, también llamado Foodies, es un proyecto de grado de Ingeniería de Software. Conecta a la comunidad gastronómica de Bogotá con restaurantes y contempla herramientas de gestión e inteligencia de negocios. El alcance académico abarca RF01–RF11, UC-01 a UC-14 y los requisitos no funcionales del manual técnico.
 
-**V3.6-B es el candidato local. P0 sigue abierto.** La rama de trabajo es `fix/savorsync-remediation-v3`. El backend candidato actualiza Spring Boot y mantiene Java 17, Open-in-View desactivado, validación de esquema, Flyway desactivado en producción y autenticación JWT. El estado de consolidación y los bloqueantes de despliegue constan en el [informe V3.6-B](docs/audits/V3.6-B/IMPLEMENTACION_Y_EVIDENCIAS.md).
+**V3.6-C es el candidato local. P0 sigue abierto.** La rama de trabajo es `fix/savorsync-remediation-v3`. El backend mantiene Java 17 y Spring Boot 4.1.3, actualiza JJWT y Cloudinary, acota la lectura de JSON y conserva TLS, Hibernate validate y Flyway desactivado en producción. El [informe V3.6-C](docs/audits/V3.6-C/IMPLEMENTACION_Y_EVIDENCIAS.md) documenta las verificaciones, el rendimiento y los bloqueantes de despliegue.
 
 ## Arquitectura y perfiles
 
