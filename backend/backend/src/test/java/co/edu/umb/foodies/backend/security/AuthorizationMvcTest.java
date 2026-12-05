@@ -3,7 +3,6 @@ package co.edu.umb.foodies.backend.security;
 import co.edu.umb.foodies.backend.controller.*;
 import co.edu.umb.foodies.backend.dto.PostDTO;
 import co.edu.umb.foodies.backend.dto.response.UserResponse;
-import co.edu.umb.foodies.backend.model.Notification;
 import co.edu.umb.foodies.backend.model.Restaurant;
 import co.edu.umb.foodies.backend.repository.*;
 import co.edu.umb.foodies.backend.security.config.SecurityConfig;
@@ -11,11 +10,13 @@ import co.edu.umb.foodies.backend.security.jwt.JwtAuthenticationFilter;
 import co.edu.umb.foodies.backend.security.jwt.JwtUtil;
 import co.edu.umb.foodies.backend.service.UserService;
 import co.edu.umb.foodies.backend.service.PostService;
+import co.edu.umb.foodies.backend.service.ReservationService;
+import co.edu.umb.foodies.backend.service.CloudinaryAssetRegistry;
 import co.edu.umb.foodies.backend.service.CloudinaryService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -31,29 +32,38 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @WebMvcTest({UserController.class, ReservationController.class, RestaurantController.class,
         PqrsController.class, NotificationController.class, PostController.class, FileController.class})
-@Import({SecurityConfig.class, JwtAuthenticationFilter.class, RestSecurityErrors.class})
+@Import({SecurityConfig.class, JwtAuthenticationFilter.class, RestSecurityErrors.class, ReservationService.class})
 class AuthorizationMvcTest {
 
     @Autowired private MockMvc mvc;
 
-    @MockBean private UserService userService;
-    @MockBean private AuthSessionRepository sessions;
-    @MockBean private JwtUtil jwtUtil;
-    @MockBean private UserRepository users;
-    @MockBean private ReservationRepository reservations;
-    @MockBean private RestaurantRepository restaurants;
-    @MockBean private MenuItemRepository menu;
-    @MockBean private PqrsRepository pqrs;
-    @MockBean private NotificationRepository notifications;
-    @MockBean private PostRepository posts;
-    @MockBean private CommentRepository comments;
-    @MockBean private PostService postService;
-    @MockBean private CloudinaryService cloudinary;
+    @MockitoBean private UserService userService;
+    @MockitoBean private ClientSessionRepository sessions;
+    @MockitoBean private EmployeeSessionRepository employeeSessions;
+    @MockitoBean private JwtUtil jwtUtil;
+    @MockitoBean private UserRepository users;
+    @MockitoBean private EmployeeRepository employeeRepository;
+    @MockitoBean private ReservationRepository reservations;
+    @MockitoBean private RestaurantScheduleRepository restaurantSchedules;
+    @MockitoBean private RestaurantRepository restaurants;
+    @MockitoBean private MenuItemRepository menu;
+    @MockitoBean private PqrsRepository pqrs;
+    @MockitoBean private NotificationRepository notifications;
+    @MockitoBean private PostRepository posts;
+    @MockitoBean private CommentRepository comments;
+    @MockitoBean private PostService postService;
+    @MockitoBean private CloudinaryService cloudinary;
+    @MockitoBean private CloudinaryAssetRegistry assetRegistry;
+    @MockitoBean private RestaurantImageRepository restaurantImageRepository;
 
     @Test
     void profileContactIsOnlyReturnedToItsOwner() throws Exception {
-        when(userService.getById(eq("owner"), anyString())).thenAnswer(call -> UserResponse.builder()
-                .id("owner").email("owner@example.test").phone("123").build());
+        when(userService.getById(eq("owner"), anyString())).thenAnswer(call -> {
+            String viewerId = call.getArgument(1);
+            boolean isOwner = "owner".equals(viewerId);
+            return UserResponse.builder()
+                .id("owner").email(isOwner ? "owner@example.test" : null).phone(isOwner ? "123" : null).build();
+        });
         mvc.perform(get("/api/v1/users/owner").with(user("another").roles("FOODIE")))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.email").doesNotExist())
                 .andExpect(jsonPath("$.phone").doesNotExist());
@@ -66,7 +76,7 @@ class AuthorizationMvcTest {
         mvc.perform(post("/api/v1/files/upload")).andExpect(status().isUnauthorized());
         mvc.perform(post("/api/v1/posts").with(user("author").roles("FOODIE"))
                         .contentType(MediaType.APPLICATION_JSON).content("{\"userId\":\"other\"}"))
-                .andExpect(status().isOk());
+                .andExpect(status().isCreated());
         verify(postService).createPost(any(PostDTO.class), eq("author"));
         verifyNoInteractions(cloudinary);
     }
@@ -99,6 +109,10 @@ class AuthorizationMvcTest {
     void restaurantQueriesAndMenuWritesRequireOwnership() throws Exception {
         Restaurant other = Restaurant.builder().id("restaurant").ownerId("actual-owner").build();
         when(restaurants.findById("restaurant")).thenReturn(Optional.of(other));
+        when(users.findByIdForUpdate("unrelated-admin")).thenReturn(Optional.of(co.edu.umb.foodies.backend.model.User.builder()
+                .id("unrelated-admin").role(co.edu.umb.foodies.backend.model.User.Role.restaurant_admin)
+                .isActive(true).emailVerified(true).build()));
+        when(restaurants.findByIdForUpdate("restaurant")).thenReturn(Optional.of(other));
         mvc.perform(get("/api/v1/reservations").param("restaurantId", "restaurant")
                         .with(user("unrelated-admin").roles("RESTAURANT_ADMIN"))).andExpect(status().isForbidden());
         mvc.perform(post("/api/v1/restaurants/restaurant/menu").with(user("unrelated-admin").roles("RESTAURANT_ADMIN"))
@@ -125,8 +139,7 @@ class AuthorizationMvcTest {
 
     @Test
     void notificationsCannotBeReadOrMutatedByAnotherAccount() throws Exception {
-        when(notifications.findById("notice")).thenReturn(Optional.of(
-                Notification.builder().id("notice").clienteId("owner").build()));
+        when(notifications.findByIdAndClienteId("notice", "another")).thenReturn(Optional.empty());
         mvc.perform(get("/api/v1/notifications").param("userId", "owner")
                         .with(user("another").roles("FOODIE"))).andExpect(status().isForbidden());
         mvc.perform(put("/api/v1/notifications/notice/read").with(user("another").roles("FOODIE")))
@@ -135,7 +148,40 @@ class AuthorizationMvcTest {
                 .andExpect(status().isNotFound());
         mvc.perform(post("/api/v1/notifications").with(user("another").roles("FOODIE"))
                         .contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isForbidden());
-        verify(notifications, times(2)).findById("notice");
+        verify(notifications, times(2)).findByIdAndClienteId("notice", "another");
         verifyNoMoreInteractions(notifications);
+    }
+
+    @Test
+    void internalAndUnverifiedAccountsCannotUseFoodieSocialWrites() throws Exception {
+        for (String role : List.of("RESTAURANT_ADMIN", "MODERADOR", "ADMIN_SISTEMA", "UNVERIFIED")) {
+            mvc.perform(post("/api/v1/posts").with(user("actor").roles(role))
+                            .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                    .andExpect(status().isForbidden());
+            mvc.perform(post("/api/v1/posts/post/comments").with(user("actor").roles(role))
+                            .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                    .andExpect(status().isForbidden());
+            mvc.perform(post("/api/v1/posts/post/like").with(user("actor").roles(role)))
+                    .andExpect(status().isForbidden());
+            mvc.perform(post("/api/v1/follows/target").with(user("actor").roles(role)))
+                    .andExpect(status().isForbidden());
+        }
+        verifyNoInteractions(postService);
+    }
+
+    @Test
+    void publicMenuReadsRequireAnApprovedRestaurant() throws Exception {
+        when(restaurants.findById("approved")).thenReturn(Optional.of(Restaurant.builder()
+                .id("approved").status(Restaurant.RestaurantStatus.activo).build()));
+        when(restaurants.findById("pending")).thenReturn(Optional.of(Restaurant.builder()
+                .id("pending").status(Restaurant.RestaurantStatus.pendiente).build()));
+        when(menu.findByRestaurantId("approved")).thenReturn(List.of());
+
+        mvc.perform(get("/api/v1/restaurants/approved/menu"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$").isArray());
+        mvc.perform(get("/api/v1/restaurants/pending/menu"))
+                .andExpect(status().isNotFound());
+        verify(menu).findByRestaurantId("approved");
+        verify(menu, never()).findByRestaurantId("pending");
     }
 }

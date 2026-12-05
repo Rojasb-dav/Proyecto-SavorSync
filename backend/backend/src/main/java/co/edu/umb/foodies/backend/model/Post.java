@@ -21,20 +21,20 @@ public class Post {
 
     @Id
     @EqualsAndHashCode.Include
-    @Column(length = 36, nullable = false, updatable = false)
+    @Column(length = 36, columnDefinition = "CHAR(36)", nullable = false, updatable = false)
     private String id;
 
-    @ManyToOne(fetch = FetchType.EAGER)
-    @JoinColumn(name = "cliente_id", nullable = false)
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "cliente_id", nullable = false, columnDefinition = "CHAR(36)")
     private User user;
 
-    @Column(name = "restaurante_id", length = 36)
+    @Column(name = "restaurante_id", length = 36, columnDefinition = "CHAR(36)")
     private String restaurantId;
 
     @Column(columnDefinition = "TEXT", nullable = false)
     private String contenido;
 
-    @Column(name = "calificacion", nullable = false)
+    @Column(name = "calificacion", columnDefinition = "TINYINT")
     private Double rating;
 
     @Column(name = "conteo_likes")
@@ -54,17 +54,21 @@ public class Post {
     }
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "estado")
+    @Column(name = "estado", columnDefinition = "ENUM('borrador','publicada','oculta','en_revision')")
     @Builder.Default
     private PostStatus status = PostStatus.publicada;
 
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;
 
+    @Column(name = "deleted_at")
+    private LocalDateTime deletedAt;
+
     @Column(name = "updated_at")
     private LocalDateTime updatedAt;
 
-    @OneToMany(mappedBy = "postId", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.EAGER)
+    @OneToMany(mappedBy = "post", cascade = {CascadeType.PERSIST, CascadeType.MERGE}, fetch = FetchType.LAZY)
+    @OrderBy("orderIndex ASC, id ASC")
     @Builder.Default
     private List<PostImage> images = new ArrayList<>();
 
