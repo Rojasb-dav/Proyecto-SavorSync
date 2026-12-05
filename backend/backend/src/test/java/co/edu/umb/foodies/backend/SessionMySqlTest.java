@@ -25,10 +25,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.MockBean;
-import org.springframework.boot.test.mock.mockito.SpyBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
+import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -59,6 +60,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@AutoConfigureTestRestTemplate
 @ActiveProfiles("test")
 @EnabledIfEnvironmentVariable(named = "SAVORSYNC_SESSION_MYSQL_URL",
         matches = "jdbc:mysql://127\\.0\\.0\\.1:[0-9]+/foodies_db(?:_v(?:32|34)_[a-z0-9_]+)?(?:\\?.*)?")
@@ -81,9 +83,10 @@ class SessionMySqlTest {
     @Autowired private EmployeeSessionRepository employeeSessions;
     @Autowired private PasswordEncoder passwordEncoder;
 
-    @SpyBean private PostRepository postRepository;
-    @SpyBean private co.edu.umb.foodies.backend.repository.NotificationRepository notifications;
-    @MockBean private JavaMailSender mailSender;
+    @MockitoSpyBean private PostRepository postRepository;
+    @MockitoSpyBean private co.edu.umb.foodies.backend.repository.NotificationRepository notifications;
+    @MockitoBean private JavaMailSender mailSender;
+    @MockitoBean private CloudinaryService cloudinary;
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry properties) {
@@ -600,16 +603,23 @@ class SessionMySqlTest {
         assertThat(feed.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(feed.getBody()).extracting(PostDTO::getId).containsExactlyInAnyOrder(postId, secondPost);
         var authenticated = http.exchange("/api/v1/posts", HttpMethod.GET,
-                new HttpEntity<>(headers(viewer.token())), com.fasterxml.jackson.databind.JsonNode.class);
+                new HttpEntity<>(headers(viewer.token())), tools.jackson.databind.JsonNode.class);
         assertThat(authenticated.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(authenticated.getHeaders().getCacheControl()).contains("no-store");
+        assertThat(authenticated.getHeaders().getFirst("X-Content-Type-Options")).isEqualTo("nosniff");
         var post = authenticated.getBody().findValues("id").stream().anyMatch(id -> id.asText().equals(postId));
         assertThat(post).isTrue();
-        assertThat(authenticated.getBody().findValuesAsText("id")).doesNotContain(privatePost);
+        assertThat(authenticated.getBody().findValues("id"))
+                .extracting(tools.jackson.databind.JsonNode::asText).doesNotContain(privatePost);
         for (var row : authenticated.getBody()) {
             if (row.path("id").asText().equals(postId)) {
                 assertThat(row.path("username").asText()).isEqualTo(author.username());
                 assertThat(row.path("restaurantName").asText()).isEqualTo("Restaurante de prueba");
                 assertThat(row.path("imageUrl").asText()).isEqualTo(imageUrl);
+                assertThat(row.path("rating").isNumber()).isTrue();
+                assertThat(row.path("rating").asDouble()).isEqualTo(4.0);
+                assertThat(row.path("createdAt").isString()).isTrue();
+                assertThat(java.time.LocalDateTime.parse(row.path("createdAt").asText())).isNotNull();
                 assertThat(row.path("likesCount").asInt()).isEqualTo(1);
                 assertThat(row.path("likedByMe").asBoolean()).isTrue();
                 assertThat(row.has("user") || row.has("email") || row.has("password") || row.has("images")).isFalse();
@@ -654,6 +664,49 @@ class SessionMySqlTest {
     }
 
     @Test
+    void preservesMultipartContractAndCorsThroughEmbeddedTomcat() throws Exception {
+        RegisteredUser author = registerAndVerify("multipartAuthor", "foodie");
+        String publicId = unique("image");
+        String secureUrl = "https://images.example.test/" + publicId + ".png";
+        when(cloudinary.uploadFile(any(byte[].class), eq("png")))
+                .thenReturn(new CloudinaryService.UploadResult(secureUrl, publicId, "png"));
+
+        byte[] pixels;
+        try (var buffer = new java.io.ByteArrayOutputStream()) {
+            javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(1, 1,
+                    java.awt.image.BufferedImage.TYPE_INT_RGB), "png", buffer);
+            pixels = buffer.toByteArray();
+        }
+        var multipart = new org.springframework.util.LinkedMultiValueMap<String, Object>();
+        multipart.add("file", new org.springframework.core.io.ByteArrayResource(pixels) {
+            @Override
+            public String getFilename() {
+                return "fixture.png";
+            }
+        });
+        HttpHeaders uploadHeaders = headers(author.token());
+        uploadHeaders.setContentType(org.springframework.http.MediaType.MULTIPART_FORM_DATA);
+        var uploaded = http.postForEntity("/api/v1/files/upload", new HttpEntity<>(multipart, uploadHeaders),
+                tools.jackson.databind.JsonNode.class);
+        assertThat(uploaded.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        assertThat(uploaded.getBody().path("url").asText()).isEqualTo(secureUrl);
+        assertThat(uploaded.getBody().path("publicId").asText()).isEqualTo(publicId);
+        org.mockito.Mockito.verify(cloudinary).uploadFile(pixels, "png");
+
+        String origin = "http://localhost:8080";
+        HttpHeaders cors = new HttpHeaders();
+        cors.setOrigin(origin);
+        cors.setAccessControlRequestMethod(HttpMethod.POST);
+        cors.setAccessControlRequestHeaders(List.of("Authorization", "Content-Type", "X-Platform"));
+        var preflight = http.exchange("/api/v1/files/upload", HttpMethod.OPTIONS, new HttpEntity<>(cors), String.class);
+        assertThat(preflight.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(preflight.getHeaders().getAccessControlAllowOrigin()).isEqualTo(origin);
+        assertThat(preflight.getHeaders().getAccessControlAllowHeaders())
+                .contains("Authorization", "Content-Type", "X-Platform");
+        assertThat(preflight.getHeaders().getVary()).contains("Origin");
+    }
+
+    @Test
     void rejectsBcryptPasswordsOverSeventyTwoUtf8BytesForClientsAndStaff() throws Exception {
         RegisteredUser client = registerAndVerify("bcryptClient", "foodie");
         Employee employee = createEmployee("admin_sistema", true);
@@ -664,7 +717,7 @@ class SessionMySqlTest {
 
         var clientWithoutChallengeRetry = HttpClient.newHttpClient();
         var loginUri = URI.create(http.getRootUri() + "/api/v1/auth/login");
-        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        var json = new tools.jackson.databind.ObjectMapper();
         for (String email : List.of(client.email(), employee.getEmail())) {
             assertThat(http.postForEntity("/api/v1/auth/login",
                     Map.of("email", email, "password", atLimit), AuthResponse.class).getStatusCode())

@@ -20,7 +20,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @EnabledIfEnvironmentVariable(named = "SAVORSYNC_V33_MYSQL84_TEST", matches = "true")
 class MysqlPartialSchemaV33Test {
-    private static final String SERVER = "jdbc:mysql://127.0.0.1:3308/";
+    private static final int MYSQL84_PORT = Integer.parseInt(
+            System.getenv().getOrDefault("SAVORSYNC_V33_MYSQL84_PORT", "3308"));
+    private static final String SERVER = "jdbc:mysql://127.0.0.1:" + MYSQL84_PORT + "/";
     private static final String OPTIONS = "?sslMode=DISABLED&allowPublicKeyRetrieval=true";
 
     @Test
@@ -70,9 +72,9 @@ class MysqlPartialSchemaV33Test {
                 "--cloudinary.api-key=fixture",
                 "--cloudinary.api-secret=fixture",
                 "--server.port=0", "--server.address=127.0.0.1")) {
-            var server = (org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext) context;
-            var http = new org.springframework.boot.test.web.client.TestRestTemplate(
-                    new org.springframework.boot.web.client.RestTemplateBuilder().rootUri(
+            var server = (org.springframework.boot.web.server.context.WebServerApplicationContext) context;
+            var http = new org.springframework.boot.resttestclient.TestRestTemplate(
+                    new org.springframework.boot.restclient.RestTemplateBuilder().rootUri(
                             "http://127.0.0.1:" + server.getWebServer().getPort()));
             var health = http.getForEntity("/actuator/health", java.util.Map.class);
             assertThat(health.getStatusCode().value()).isEqualTo(200);
@@ -151,7 +153,7 @@ class MysqlPartialSchemaV33Test {
     }
 
     private static co.edu.umb.foodies.backend.dto.response.AuthResponse verifyRecordedCode(
-            org.springframework.boot.test.web.client.TestRestTemplate http,
+            org.springframework.boot.resttestclient.TestRestTemplate http,
             co.edu.umb.foodies.backend.service.SecurityEmailEvent message) {
         var otp = java.util.regex.Pattern.compile("es: ([0-9]{6})").matcher(message.text());
         var challenge = java.util.regex.Pattern.compile("Identificador de desafío: ([a-f0-9-]{36})")

@@ -4,7 +4,7 @@ import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 
 // Authentication uses only the explicitly configured JWT filter chain.
-@SpringBootApplication(exclude = org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration.class)
+@SpringBootApplication(exclude = org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration.class)
 public class BackendApplication {
 
     public static void main(String[] args) {
@@ -19,7 +19,7 @@ public class BackendApplication {
         app.setAdditionalProfiles("bootstrap-admin");
         app.setWebApplicationType(org.springframework.boot.WebApplicationType.NONE);
         app.addInitializers(context -> {
-            if (context instanceof org.springframework.boot.web.context.WebServerApplicationContext) {
+            if (context instanceof org.springframework.boot.web.server.context.WebServerApplicationContext) {
                 throw new IllegalStateException("El aprovisionamiento requiere un proceso sin servidor web.");
             }
         });

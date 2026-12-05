@@ -194,9 +194,12 @@ class MysqlMigrationValidationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {3307, 3308})
+    @ValueSource(strings = {"8.0", "8.4"})
     @EnabledIfEnvironmentVariable(named = "SAVORSYNC_V35B_DML_TEST", matches = "true")
-    void enforcesMigratedConstraintsForDmlOnlyAccounts(int port) throws Exception {
+    void enforcesMigratedConstraintsForDmlOnlyAccounts(String mysqlVersion) throws Exception {
+        int port = Integer.parseInt(mysqlVersion.equals("8.0")
+                ? System.getenv().getOrDefault("SAVORSYNC_MYSQL80_PORT", "3307")
+                : System.getenv().getOrDefault("SAVORSYNC_V33_MYSQL84_PORT", "3308"));
         String suffix = UUID.randomUUID().toString().substring(0, 8);
         String schema = "v35b_integrity_" + suffix;
         String user = "v35b_dml_" + suffix;
@@ -208,7 +211,7 @@ class MysqlMigrationValidationTest {
 
         try (Connection root = DriverManager.getConnection(server + "mysql" + options, "root", rootPassword);
              Statement sql = root.createStatement()) {
-            assertThat(value(sql, "SELECT VERSION()")).startsWith(port == 3307 ? "8.0." : "8.4.");
+            assertThat(value(sql, "SELECT VERSION()")).startsWith(mysqlVersion + ".");
             sql.execute("CREATE DATABASE " + schema + " CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
             sql.execute("CREATE USER '" + user + "'@'%' IDENTIFIED BY '" + escapeSqlLiteral(password) + "'");
             sql.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON " + schema + ".* TO '" + user + "'@'%'");

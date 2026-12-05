@@ -12,7 +12,7 @@ import co.edu.umb.foodies.backend.security.jwt.JwtUtil;
 import co.edu.umb.foodies.backend.service.AccountIdentityRegistry;
 import co.edu.umb.foodies.backend.service.AuthService;
 import co.edu.umb.foodies.backend.service.EmailVerificationService;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.security.crypto.password.PasswordEncoder;

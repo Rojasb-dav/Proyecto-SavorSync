@@ -37,7 +37,7 @@ class CloudinaryV33Test {
     }
 
     @Test
-    void cloudinaryHttpClientUsesSpringLoggingBridgeAgainstLocalServer() throws Exception {
+    void cloudinaryHttpClientUsesManagedCommonsLoggingAgainstLocalServer() throws Exception {
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         var upload = new AtomicReference<String>();
         server.createContext("/v1_1/fixture/image/upload", exchange -> {
@@ -61,7 +61,7 @@ class CloudinaryV33Test {
                     .uploadFile(new byte[] {1, 2}, "png").publicId()).isEqualTo("local-upload");
             assertThat(upload.get()).contains("name=\"asset_folder\"", "foodies", "name=\"file\"");
             assertThat(org.apache.commons.logging.LogFactory.class.getProtectionDomain()
-                    .getCodeSource().getLocation().toExternalForm()).contains("spring-jcl");
+                    .getCodeSource().getLocation().toExternalForm()).endsWith("/commons-logging-1.3.6.jar");
         } finally {
             server.stop(0);
         }

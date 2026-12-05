@@ -2,7 +2,7 @@
 
 SavorSync, también llamado Foodies, es un proyecto de grado de Ingeniería de Software. Conecta a la comunidad gastronómica de Bogotá con restaurantes y contempla herramientas de gestión e inteligencia de negocios. El alcance académico abarca RF01–RF11, UC-01 a UC-14 y los requisitos no funcionales del manual técnico.
 
-**Estado vigente V3.5-C. P0 sigue abierto.** La rama de trabajo es `fix/savorsync-remediation-v3`. El backend desactiva Open-in-View, detecta el dialecto por JDBC y mantiene un único puente Commons Logging. El despliegue sigue bloqueado por hallazgos de seguridad del runtime y las comprobaciones de corte. [Resultados y auditoría](VERSIONES_DEL_PROYECTO.md#2026-11-26--v35-c--estabilización-y-regresión)
+**V3.6-B es el candidato local. P0 sigue abierto.** La rama de trabajo es `fix/savorsync-remediation-v3`. El backend candidato actualiza Spring Boot y mantiene Java 17, Open-in-View desactivado, validación de esquema, Flyway desactivado en producción y autenticación JWT. El estado de consolidación y los bloqueantes de despliegue constan en el [informe V3.6-B](docs/audits/V3.6-B/IMPLEMENTACION_Y_EVIDENCIAS.md).
 
 ## Arquitectura y perfiles
 
@@ -14,7 +14,7 @@ SavorSync, también llamado Foodies, es un proyecto de grado de Ingeniería de S
 
 ## Desarrollo local
 
-Usar Java 17 y el Gradle Wrapper en `backend/backend`. V3.3 se verificó con Flutter 3.41.9 y Dart 3.11.5. Antes de arrancar, preparar una instancia MySQL local aislada y configurar `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, `APP_JWT_SECRET` y las demás variables aplicables. Habilitar Flyway para una base local nueva mediante `APP_FLYWAY_ENABLED=true`. El esquema histórico de 22 tablas incluye sentencias destructivas y se reserva como referencia o fixture desechable. [Configuración y variables](docs/INFRASTRUCTURE_CONFIGURATION.md) · [Esquema original](schema_foodies_db.sql)
+Usar Java 17 y el Gradle Wrapper en `backend/backend`. V3.3 se verificó con Flutter 3.41.9 y Dart 3.11.5. Antes de arrancar, crear un esquema de pruebas en una instancia MySQL local aislada con `utf8mb4` y `utf8mb4_unicode_ci`, y configurar `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, `APP_JWT_SECRET` y las demás variables aplicables. Habilitar Flyway para una base local nueva mediante `APP_FLYWAY_ENABLED=true`. El esquema histórico de 22 tablas incluye sentencias destructivas y se reserva como referencia o fixture desechable. [Configuración y variables](docs/INFRASTRUCTURE_CONFIGURATION.md) · [Esquema original](schema_foodies_db.sql)
 
 Desde `backend/backend` en Windows:
 

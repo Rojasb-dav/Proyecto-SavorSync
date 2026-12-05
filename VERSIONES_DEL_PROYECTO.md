@@ -2,6 +2,12 @@
 
 Registro de cambios, decisiones y resultados de verificación de SavorSync. El [README](README.md) describe el estado vigente. Las cifras siguientes provienen de los informes de cada iteración.
 
+## 2026-12-05 · V3.6-B · Actualización del stack central
+
+Base aprobada [`52c21f1`](https://github.com/Rojasb-dav/Proyecto-SavorSync/commit/52c21f16eb9380c2674ae1a139a70b68c244484a). El candidato usa Java 17 y Gradle 9.4.1 con Spring Boot 4.1.3, Tomcat 11.0.29, Hibernate 7.4.15.Final, Flyway 12.4.0 y Connector/J 26.10.0. MVC serializa con Jackson 3 y JJWT mantiene Jackson 2. El guard de producción conserva sus dos etapas y V1–V6 se mantienen intactas.
+
+La suite Java pasó 111 pruebas en MySQL 8.0.46 y 111 en MySQL 8.4.13, sin fallos ni omisiones. El [informe V3.6-B](docs/audits/V3.6-B/IMPLEMENTACION_Y_EVIDENCIAS.md) recoge la comparación de contratos, hashes, dependencias, resultados del contenedor y dictamen. P0 sigue abierto.
+
 ## 2026-11-26 · V3.5-C · Estabilización y regresión
 
 Base aprobada [`bc9b48c`](https://github.com/Rojasb-dav/Proyecto-SavorSync/commit/bc9b48c6240f0707d0a625228818b7f0c263d6d8). Spring Boot habilitaba Open-in-View por omisión. Ahora `spring.jpa.open-in-view=false` define el límite de persistencia y Hibernate infiere MySQLDialect de los metadatos JDBC. El aviso de Commons Logging se debía a `cloudinary-http44:1.38.0 → httpclient:4.4 → commons-logging:1.2`, también vía `httpmime`. La exclusión se limita a la declaración Cloudinary y conserva `spring-jcl`. [Open EntityManager in View](https://docs.spring.io/spring-boot/reference/data/sql.html#data.sql.jpa-and-spring-data.open-entity-manager-in-view) · [Puente de Spring](https://docs.spring.io/spring-framework/reference/core/spring-jcl.html)

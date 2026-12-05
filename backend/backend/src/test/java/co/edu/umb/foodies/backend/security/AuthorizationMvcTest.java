@@ -15,8 +15,8 @@ import co.edu.umb.foodies.backend.service.CloudinaryAssetRegistry;
 import co.edu.umb.foodies.backend.service.CloudinaryService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -37,24 +37,24 @@ class AuthorizationMvcTest {
 
     @Autowired private MockMvc mvc;
 
-    @MockBean private UserService userService;
-    @MockBean private ClientSessionRepository sessions;
-    @MockBean private EmployeeSessionRepository employeeSessions;
-    @MockBean private JwtUtil jwtUtil;
-    @MockBean private UserRepository users;
-    @MockBean private EmployeeRepository employeeRepository;
-    @MockBean private ReservationRepository reservations;
-    @MockBean private RestaurantScheduleRepository restaurantSchedules;
-    @MockBean private RestaurantRepository restaurants;
-    @MockBean private MenuItemRepository menu;
-    @MockBean private PqrsRepository pqrs;
-    @MockBean private NotificationRepository notifications;
-    @MockBean private PostRepository posts;
-    @MockBean private CommentRepository comments;
-    @MockBean private PostService postService;
-    @MockBean private CloudinaryService cloudinary;
-    @MockBean private CloudinaryAssetRegistry assetRegistry;
-    @MockBean private RestaurantImageRepository restaurantImageRepository;
+    @MockitoBean private UserService userService;
+    @MockitoBean private ClientSessionRepository sessions;
+    @MockitoBean private EmployeeSessionRepository employeeSessions;
+    @MockitoBean private JwtUtil jwtUtil;
+    @MockitoBean private UserRepository users;
+    @MockitoBean private EmployeeRepository employeeRepository;
+    @MockitoBean private ReservationRepository reservations;
+    @MockitoBean private RestaurantScheduleRepository restaurantSchedules;
+    @MockitoBean private RestaurantRepository restaurants;
+    @MockitoBean private MenuItemRepository menu;
+    @MockitoBean private PqrsRepository pqrs;
+    @MockitoBean private NotificationRepository notifications;
+    @MockitoBean private PostRepository posts;
+    @MockitoBean private CommentRepository comments;
+    @MockitoBean private PostService postService;
+    @MockitoBean private CloudinaryService cloudinary;
+    @MockitoBean private CloudinaryAssetRegistry assetRegistry;
+    @MockitoBean private RestaurantImageRepository restaurantImageRepository;
 
     @Test
     void profileContactIsOnlyReturnedToItsOwner() throws Exception {

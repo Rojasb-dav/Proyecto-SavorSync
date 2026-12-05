@@ -1,6 +1,7 @@
 package co.edu.umb.foodies.backend.service;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
@@ -67,7 +68,7 @@ public class BrevoSecurityEmailProvider implements SecurityEmailProvider {
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             return Delivery.UNAVAILABLE;
-        } catch (IOException | IllegalArgumentException failure) {
+        } catch (IOException | JacksonException | IllegalArgumentException failure) {
             return Delivery.UNAVAILABLE;
         }
     }
