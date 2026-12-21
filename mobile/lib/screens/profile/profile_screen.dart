@@ -1,3 +1,4 @@
+import '../../core/utils/restaurant_format.dart';
 import '../../core/services/live_sync.dart';
 import '../settings/settings_screen.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -534,7 +535,7 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                               ],
                             ),
                             const SizedBox(height: 8),
-                            Text('${res.fechaReserva} · ${res.horaReserva} (${res.numPersonas} personas)', style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w600, color: textColor)),
+                            Text('${bookingLabel(res.fechaReserva, res.horaReserva)} (${res.numPersonas} personas)', style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w600, color: textColor)),
                             if (res.notas.isNotEmpty)
                               Padding(
                                 padding: const EdgeInsets.only(top: 4),

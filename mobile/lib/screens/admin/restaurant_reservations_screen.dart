@@ -1,3 +1,4 @@
+import '../../core/utils/restaurant_format.dart';
 import '../../core/services/live_sync.dart';
 import 'package:flutter/material.dart';
 
@@ -210,7 +211,7 @@ class _RestaurantReservationsScreenState extends State<RestaurantReservationsScr
                                         children: [
                                           const Icon(Icons.event_rounded, size: 16, color: AppColors.primary),
                                           const SizedBox(width: 6),
-                                        Expanded(child:Text('${res.fechaReserva} a las ${res.horaReserva}')),
+                                        Expanded(child:Text(bookingLabel(res.fechaReserva, res.horaReserva))),
                                         ],
                                       ),
                                       if (res.notas.isNotEmpty) ...[

@@ -1,3 +1,4 @@
+import '../../core/utils/restaurant_format.dart';
 import '../../core/services/live_sync.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
@@ -436,7 +437,28 @@ class _RestaurantDetailScreenState extends State<RestaurantDetailScreen> with Si
                           padding: const EdgeInsets.only(bottom: 12),
                           child: Card(child: ListTile(
                             title: Text(_officialPosts[i]['titulo'].toString()),
-                            subtitle:Text("${_officialPosts[i]['descripcion']??''}\n${_officialPosts[i]['evento']==true || _officialPosts[i]['evento']==1?'Evento':'Descuento ${_officialPosts[i]['valor_descuento']}${_officialPosts[i]['tipo_descuento']=='porcentaje'?'%':' COP'}'} · Hasta ${_officialPosts[i]['fecha_fin']}"),
+                            subtitle: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                if ((_officialPosts[i]['descripcion'] ?? '').toString().trim().isNotEmpty)
+                                  Text(_officialPosts[i]['descripcion'].toString()),
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(vertical: 6),
+                                  child: DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFFFE6D5),
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                      child: Text(offerLabel(_officialPosts[i]),
+                                        style: const TextStyle(color: Color(0xFF8C320D), fontWeight: FontWeight.w700)),
+                                    ),
+                                  ),
+                                ),
+                                Text("Hasta el ${restaurantDate(_officialPosts[i]['fecha_fin'])}"),
+                              ],
+                            ),
                           )),
                         ),
                       ),
