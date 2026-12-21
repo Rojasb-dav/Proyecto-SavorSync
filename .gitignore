@@ -26,3 +26,9 @@ mobile/android/.gradle/
 # OS generated files
 .DS_Store
 Thumbs.db
+
+
+# SavorSync - Local runtime and test artifacts
+/backend/backend/uploads/
+/backend/backend/test-out*.txt
+/tatus
