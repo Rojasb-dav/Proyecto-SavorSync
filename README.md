@@ -64,7 +64,7 @@ Antes de la actualización se exportó el laboratorio aislado y se restauró su 
 
 El autor confirma la baja y deja de ver la publicación inmediatamente. El servicio conserva la fila restringida, revisiones y referencias por siete días. Un barrido horario vacía texto, valoración, comentarios, respuestas y asociaciones de fotos vencidas y deja identificadores para la integridad de reportes. No hay recuperación pública. Quedan por acordar quién puede recuperar durante la custodia y qué evidencia de moderación se debe retener. No se borra contenido de proveedores externos. Una URL de entrega compartida con anterioridad puede seguir siendo accesible.
 
-La [matriz académica actualizada](docs/academic/DEMO-01_Matriz_y_Informe.md) contrasta las 99 obligaciones, los 14 casos de uso y los 20 requisitos no funcionales con el [manual recuperado](docs/academic/Anexo_Manual_Tecnico_Foodies.txt). Se conserva el dictamen original como referencia histórica. P0 continúa abierto.
+La [matriz pública de DEMO-06.1](docs/DEMO-06.1.md) resume 99 obligaciones funcionales, 14 casos de uso y 20 obligaciones no funcionales. El equipo conserva el manual y la matriz histórica en el expediente académico. P0 sigue abierto.
 
 ### Evidencia consolidada local del 16 de diciembre de 2026
 
@@ -111,7 +111,7 @@ Compilación local con `--no-pub --target lib/main.dart --dart-define=API_BASE_U
 
 En Android, la campana muestra avisos y solicitudes pendientes. Perfil → Configuración incluye Soporte / PQRS y Editar perfil permite cambiar la privacidad. En Preferencias de avisos se guardan canales y silencio por tipo. El correo de seguridad no se puede desactivar con esas preferencias. Las aplicaciones autenticadas recuperan datos autorizados por REST al recibir señales de cambio. El visitante solo usa consultas públicas. La caché pública expira en una hora. No se puede revocar una copia ya descargada mientras el dispositivo sigue sin conexión.
 
-El 17 de diciembre de 2026 se validaron en MySQL 8.4.13 una instalación limpia y una copia de V7 con utf8mb4_unicode_ci. Quedaron 38 tablas, 52 FK y 41 triggers por esquema. Ambas reejecuciones aplicaron cero migraciones. Se conservaron las siete entradas originales. Un ensayo con utf8mb4_0900_ai_ci falló en V5 con 1267. No usar esa configuración para instalar desde cero. La entrega real y la publicación siguen sin autorizar. Consultar [configuración y recuperación](docs/INFRASTRUCTURE_CONFIGURATION.md), [contratos](docs/API_CONTRACTS.md) y [matriz](docs/academic/DEMO-01_Matriz_y_Informe.md).
+El 17 de diciembre de 2026 se validaron en MySQL 8.4.13 una instalación limpia y una copia de V7 con utf8mb4_unicode_ci. Quedaron 38 tablas, 52 FK y 41 triggers por esquema. Ambas reejecuciones aplicaron cero migraciones. Se conservaron las siete entradas originales. Un ensayo con utf8mb4_0900_ai_ci falló en V5 con 1267. No usar esa configuración para instalar desde cero. La entrega real y la publicación siguen sin autorizar. Consultar [configuración y recuperación](docs/INFRASTRUCTURE_CONFIGURATION.md), [contratos](docs/API_CONTRACTS.md) y [matriz](docs/DEMO-06.1.md).
 
 #### Configuraciones externas pendientes
 
