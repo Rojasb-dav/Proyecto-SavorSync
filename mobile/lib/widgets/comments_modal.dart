@@ -11,7 +11,9 @@ import '../screens/profile/profile_screen.dart';
 
 class CommentsModal extends StatefulWidget {
   final String postId;
-  const CommentsModal({super.key, required this.postId});
+  final bool asVisitor;
+  final ValueChanged<int>? onCount;
+  const CommentsModal({super.key, required this.postId, this.onCount, this.asVisitor = false});
 
   @override
   State<CommentsModal> createState() => _CommentsModalState();
@@ -21,8 +23,23 @@ class _CommentsModalState extends State<CommentsModal> {
   final TextEditingController _commentCtrl = TextEditingController();
   final ApiService _apiService = ApiService();
   List<CommentModel> _comments = [];
-  bool _loading = true;
+  bool _loading = true, _failed = false;
   bool _sending = false;
+  CommentModel? _reply;
+
+  Future<void> _act(CommentModel c, String action) async {
+    try {
+      if (action == 'delete') {
+        await _apiService.dio.delete('/posts/${widget.postId}/comments/${c.id}');
+        await _loadComments();
+      } else {
+        await _apiService.report('comentario', c.id, 'Solicitud de revisión del comentario');
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Reporte registrado')));
+      }
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('No se completó la operación')));
+    }
+  }
 
   @override
   void initState() {
@@ -38,35 +55,39 @@ class _CommentsModalState extends State<CommentsModal> {
 
   Future<void> _loadComments() async {
     try {
-      final list = await _apiService.getComments(widget.postId);
+      final list = await _apiService.getComments(widget.postId, asVisitor: widget.asVisitor);
       if (mounted) {
         setState(() {
+          _failed = false;
           _comments = list;
+          widget.onCount?.call(list.length);
           _loading = false;
         });
       }
     } catch (_) {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) setState(() { _loading = false; _failed = true; });
     }
   }
 
   Future<void> _sendComment() async {
     final text = _commentCtrl.text.trim();
-    if (text.isEmpty) return;
+    if (text.isEmpty || _sending || widget.asVisitor) return;
 
     final user = context.read<AuthProvider>().user;
     if (user == null) return;
 
     setState(() => _sending = true);
-    _commentCtrl.clear();
+
 
     try {
       await _apiService.addComment(widget.postId, {
         'content': text,
-        'authorId': user.id,
-        'authorName': user.username,
+        if (_reply != null) 'parentId': _reply!.id,
       });
 
+      if (!mounted) return;
+      _commentCtrl.clear();
+      setState(() => _reply = null);
       await _loadComments();
 
       if (mounted) {
@@ -124,7 +145,7 @@ class _CommentsModalState extends State<CommentsModal> {
             Expanded(
               child: _loading
                   ? const Center(child: CircularProgressIndicator(color: AppColors.primary))
-                  : _comments.isEmpty
+                  : _failed ? Center(child:TextButton(onPressed:_loadComments,child:const Text('No se pudieron cargar. Reintentar'))) : _comments.isEmpty
                       ? Center(
                           child: Column(
                             mainAxisAlignment: MainAxisAlignment.center,
@@ -132,7 +153,7 @@ class _CommentsModalState extends State<CommentsModal> {
                               const Icon(Icons.chat_bubble_outline_rounded, size: 48, color: Colors.grey),
                               const SizedBox(height: 12),
                               Text('Aún no hay comentarios.', style: AppTextStyles.subtle),
-                              Text('¡Sé el primero en opinar!', style: AppTextStyles.caption),
+                              if (!widget.asVisitor) Text('¡Sé el primero en opinar!', style: AppTextStyles.caption),
                             ],
                           ),
                         )
@@ -147,7 +168,7 @@ class _CommentsModalState extends State<CommentsModal> {
                               children: [
                                 GestureDetector(
                                   onTap: () {
-                                    if (c.authorId.isEmpty) return;
+                                    if (widget.asVisitor || c.authorId.isEmpty) return;
                                     Navigator.push(
                                       context,
                                       MaterialPageRoute(
@@ -176,7 +197,7 @@ class _CommentsModalState extends State<CommentsModal> {
                                     children: [
                                       GestureDetector(
                                         onTap: () {
-                                          if (c.authorId.isEmpty) return;
+                                          if (widget.asVisitor || c.authorId.isEmpty) return;
                                           Navigator.push(
                                             context,
                                             MaterialPageRoute(
@@ -184,10 +205,17 @@ class _CommentsModalState extends State<CommentsModal> {
                                             ),
                                           );
                                         },
-                                        child: Text('@${c.authorName}', style: AppTextStyles.caption.copyWith(fontWeight: FontWeight.bold)),
+                                        child: Text('@${c.authorName}', overflow:TextOverflow.ellipsis,maxLines:1,style: AppTextStyles.caption.copyWith(fontWeight: FontWeight.bold)),
                                       ),
                                       const SizedBox(height: 2),
+                                      if (c.parentId!=null) Text('↳ Respuesta a ${_comments.where((p)=>p.id==c.parentId).firstOrNull?.authorName ?? "comentario no disponible"}',maxLines:1,overflow:TextOverflow.ellipsis),
                                       Text(c.content, style: AppTextStyles.body),
+                                      if (!widget.asVisitor) Wrap(children:[
+                                        if(c.parentId==null || _comments.any((p)=>p.id==c.parentId && p.parentId==null)) TextButton(onPressed:()=>setState(()=>_reply=c),child:const Text('Responder')),
+                                        if(c.authorId==context.read<AuthProvider>().user?.id)
+                                          TextButton(onPressed:()=>_act(c,'delete'),child:const Text('Eliminar'))
+                                        else TextButton(onPressed:()=>_act(c,'report'),child:const Text('Reportar')),
+                                      ]),
                                     ],
                                   ),
                                 ),
@@ -196,7 +224,8 @@ class _CommentsModalState extends State<CommentsModal> {
                           },
                         ),
             ),
-            SafeArea(
+            if (_reply!=null) ListTile(title: Text('Responder a @${_reply!.authorName}',overflow:TextOverflow.ellipsis), trailing: IconButton(icon:const Icon(Icons.close),onPressed:()=>setState(()=>_reply=null))),
+            if (!widget.asVisitor) SafeArea(
               top: false,
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
@@ -205,6 +234,7 @@ class _CommentsModalState extends State<CommentsModal> {
                     Expanded(
                       child: TextField(
                         controller: _commentCtrl,
+                        maxLength: 200, enabled: !_sending,
                         textInputAction: TextInputAction.send,
                         onSubmitted: (_) => _sendComment(),
                         decoration: const InputDecoration(

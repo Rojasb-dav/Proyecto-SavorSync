@@ -1,251 +1,204 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_animate/flutter_animate.dart';
 import 'package:provider/provider.dart';
-
-import '../../core/constants/colors.dart';
-import '../../core/constants/text_styles.dart';
+import '../../core/services/live_sync.dart';
 import '../../core/services/notification_service.dart';
 import '../../models/notification_model.dart';
 import '../../providers/auth_provider.dart';
+import '../profile/privacy_screen.dart';
+import '../profile/profile_screen.dart';
+import '../pqrs/create_pqrs_screen.dart';
+import '../admin/moderation_screen.dart';
+import '../admin/pqrs_management_screen.dart';
+import '../admin/restaurant_reservations_screen.dart';
+import '../admin/restaurant_approvals_screen.dart';
+
+class DeliveryPreferences extends StatefulWidget {
+  const DeliveryPreferences({super.key});
+  @override
+  State<DeliveryPreferences> createState()=>_DeliveryPreferencesState();
+}
+class _DeliveryPreferencesState extends State<DeliveryPreferences> {
+  late Future<Map<String,dynamic>> settings=NotificationService.settings();
+  bool saving=false;
+  Future<void> change(String type,String channel,bool enabled,{bool pause=false}) async {
+    setState(()=>saving=true);
+    try{
+      await NotificationService.configure(type,channel,enabled,mutedUntil:pause?
+        DateTime.now().add(const Duration(hours:1)).millisecondsSinceEpoch~/1000:null);
+      if(mounted)setState(()=>settings=NotificationService.settings());
+    } catch(_){
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('No se guardaron los cambios.')));
+    } finally {
+      if(mounted)setState(()=>saving=false);
+    }
+  }
+  @override
+  Widget build(BuildContext context)=>Scaffold(
+    appBar:AppBar(title:const Text('Preferencias de avisos')),
+    body:FutureBuilder<Map<String,dynamic>>(future:settings,builder:(context,snapshot){
+      if(snapshot.hasError)return Center(child:TextButton(onPressed:()=>setState(()=>settings=NotificationService.settings()),child:const Text('Reintentar')));
+      if(!snapshot.hasData)return const Center(child:CircularProgressIndicator());
+      final rows=(snapshot.data!['preferences'] as List).cast<Map<String,dynamic>>();
+      const labels={'in_app':'Bandeja','email':'Correo','push':'Push Android'};
+      return ListView(children:[
+        const Padding(padding:EdgeInsets.all(16),child:Text('Los códigos de seguridad siempre se envían por separado. En esta demo puedes guardar tus preferencias. El correo y el envío push externos están desactivados.')),
+        for(final type in (snapshot.data!['types'] as List).cast<String>())
+          ExpansionTile(title:Text(type.replaceAll('_',' ').toUpperCase()),children:[
+            for(final channel in (snapshot.data!['channels'] as List).cast<String>())
+              Builder(builder:(_){
+                final row=rows.where((e)=>e['type']==type && e['channel']==channel).firstOrNull;
+                final enabled=row==null?channel=='in_app':const [1,true].contains(row['enabled']);
+                final paused=((row?['mutedUntil'] as num?)??0)>DateTime.now().millisecondsSinceEpoch~/1000;
+                return SwitchListTile(title:Text(labels[channel]??channel),
+                  subtitle:paused?const Text('En pausa'):null,
+                  secondary:IconButton(tooltip:paused?'Reanudar':'Silenciar una hora',
+                    onPressed:saving||!enabled?null:()=>change(type,channel,true,pause:!paused),
+                    icon:Icon(paused?Icons.notifications_active:Icons.snooze)),
+                  value:enabled,onChanged:saving?null:(v)=>change(type,channel,v));
+              }),
+          ]),
+      ]);
+    }));
+}
+
+class NotificationBell extends StatefulWidget {
+  const NotificationBell({super.key});
+  @override
+  State<NotificationBell> createState()=>_BellState();
+}
+
+class _BellState extends State<NotificationBell> with LiveView<NotificationBell>{
+  int? unread;
+  @override
+  void initState(){super.initState();reloadLive();}
+  @override
+  Future<void> reloadLive() async {
+    final owner=context.read<AuthProvider>().user;
+    if(owner==null)return;
+    try{
+      final rows=await NotificationService.list(owner.id);
+      if(mounted && context.read<AuthProvider>().user?.id==owner.id){
+        setState(()=>unread=rows.where((n)=>!n.read).length);
+      }
+    }catch(_){if(mounted)setState(()=>unread=null);}
+  }
+
+  @override
+  Widget build(BuildContext context)=> IconButton(
+    tooltip:unread==null?'Consultar notificaciones':'Notificaciones · $unread sin leer',
+    onPressed:()async{
+      await Navigator.push(context,MaterialPageRoute(builder:(_)=>const NotificationCenterScreen()));
+      if(mounted)reloadLive();
+    },
+    icon:Badge.count(count:unread??0,isLabelVisible:(unread??0)>0,
+      child:const Icon(Icons.notifications_outlined)));
+}
 
 class NotificationCenterScreen extends StatefulWidget {
   const NotificationCenterScreen({super.key});
-
   @override
-  State<NotificationCenterScreen> createState() => _NotificationCenterScreenState();
+  State<NotificationCenterScreen> createState()=>_CenterState();
 }
 
-class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
-  String _filter = 'todas';
+class _CenterState extends State<NotificationCenterScreen> with LiveView<NotificationCenterScreen>{
+  List<NotificationModel> items=[];
+  List<Map<String,dynamic>> pending=[];
+  String? filter;
+  String? message;
+  int generation=0;
+  bool busy=false,loading=true;
 
-  IconData _getIconForType(String type) {
-    switch (type) {
-      case 'like':
-        return Icons.favorite_rounded;
-      case 'comment':
-        return Icons.mode_comment_rounded;
-      case 'follow':
-        return Icons.person_add_rounded;
-      case 'reservation':
-        return Icons.confirmation_number_rounded;
-      case 'menu':
-        return Icons.restaurant_menu_rounded;
-      default:
-        return Icons.notifications_active_rounded;
+  @override
+  void initState(){super.initState();reloadLive();}
+
+  @override
+  Future<void> reloadLive() async{
+    final user=context.read<AuthProvider>().user;
+    if(user==null)return;
+    final current=++generation;
+    try{
+      final rows=await NotificationService.list(user.id);
+      final requests=user.role=='foodie'?await NotificationService.incoming():<Map<String,dynamic>>[];
+      if(!mounted||generation!=current||context.read<AuthProvider>().user?.id!=user.id)return;
+      rows.sort((a,b)=>b.createdAt.compareTo(a.createdAt));
+      setState((){
+        items=rows; pending=requests; message=null; loading=false;
+        if(!rows.any((n)=>n.type==filter))filter=null;
+      });
+    }catch(_){
+      if(mounted&&current==generation){setState((){
+        message='No se pudo consultar la bandeja.';loading=false;
+      });}
     }
   }
 
-  Color _getColorForType(String type) {
-    switch (type) {
-      case 'like':
-        return AppColors.primary;
-      case 'comment':
-        return Colors.blue;
-      case 'follow':
-        return Colors.purple;
-      case 'reservation':
-        return Colors.green;
-      case 'menu':
-        return Colors.orange;
-      default:
-        return AppColors.secondary;
-    }
+  Future<bool> change(Future<void> Function() action) async{
+    if(busy)return false;
+    setState(()=>busy=true);
+    try{
+      await action();
+      if(mounted)await reloadLive();
+      return true;
+    }catch(_){
+      if(mounted){
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('No se pudo completar la acción. Revisa el estado actual.')));
+        await reloadLive();
+      }
+      return false;
+    }finally{if(mounted)setState(()=>busy=false);}
+  }
+
+  Future<void> open(NotificationModel n) async {
+    if(!n.read && !await change(()=>NotificationService.markAsRead(n.id)))return;
+    if(!mounted)return;
+    final role=context.read<AuthProvider>().user?.role;
+    final Widget? target=switch(n.type){
+      'seguidor' when role=='foodie'=>const PrivacyScreen(),
+      'pqrs' when role=='foodie' && n.title!='Aviso de moderación'=>const CreatePqrsScreen(history:true),
+      'reserva' when role=='restaurant_admin'=>const RestaurantReservationsScreen(),
+      'nueva_pqrs'=>const PqrsManagementScreen(),
+      'nuevo_restaurante'=>const RestaurantApprovalsScreen(),
+      'nuevo_reporte'||'escalamiento'=>const ModerationScreen(),
+      'reserva'||'like'||'comentario'||'respuesta_resena' when role=='foodie'=>const ProfileScreen(),
+      _=>null,
+    };
+    if(target!=null)await Navigator.push(context,MaterialPageRoute(builder:(_)=>target));
   }
 
   @override
-  Widget build(BuildContext context) {
-    final user = context.watch<AuthProvider>().user;
-
-    if (user == null) {
-      return Scaffold(
-        appBar: AppBar(title: const Text('Centro de Notificaciones')),
-        body: const Center(child: Text('Debes iniciar sesión para ver notificaciones.')),
-      );
-    }
-
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Centro de Notificaciones'),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.done_all_rounded, color: AppColors.primary),
-            tooltip: 'Marcar todas como leídas',
-            onPressed: () async {
-              await NotificationService.markAllAsRead(user.id);
-              if (!context.mounted) return;
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Todas las notificaciones marcadas como leídas')),
-              );
-            },
-          ),
-          IconButton(
-            icon: const Icon(Icons.delete_sweep_rounded, color: Colors.red),
-            tooltip: 'Limpiar todas las notificaciones',
-            onPressed: () async {
-              final confirm = await showDialog<bool>(
-                context: context,
-                builder: (ctx) => AlertDialog(
-                  title: const Text('Limpiar Notificaciones'),
-                  content: const Text('¿Estás seguro de que deseas vaciar tu centro de notificaciones?'),
-                  actions: [
-                    TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
-                    TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Limpiar Todo', style: TextStyle(color: Colors.red))),
-                  ],
-                ),
-              );
-
-              if (confirm == true) {
-                await NotificationService.clearAllNotifications(user.id);
-                if (!context.mounted) return;
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Centro de notificaciones vaciado')),
-                );
-              }
-            },
-          ),
-        ],
-      ),
-      body: Column(
-        children: [
-          // Filtros
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            color: Theme.of(context).cardColor,
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  _buildFilterChip('todas', 'Todas'),
-                  const SizedBox(width: 8),
-                  _buildFilterChip('social', 'Social (Likes/Seguidores)'),
-                  const SizedBox(width: 8),
-                  _buildFilterChip('reservation', 'Reservas'),
-                  const SizedBox(width: 8),
-                  _buildFilterChip('menu', 'Novedades y Menús'),
-                ],
-              ),
-            ),
-          ),
-          const Divider(height: 1),
-
-          Expanded(
-            child: StreamBuilder<List<NotificationModel>>(
-              stream: NotificationService.streamNotifications(user.id),
-              builder: (context, snapshot) {
-                if (snapshot.connectionState == ConnectionState.waiting) {
-                  return const Center(child: CircularProgressIndicator(color: AppColors.primary));
-                }
-
-                List<NotificationModel> notifications = snapshot.data ?? [];
-
-                if (_filter == 'social') {
-                  notifications = notifications.where((n) => n.type == 'like' || n.type == 'comment' || n.type == 'follow').toList();
-                } else if (_filter == 'reservation') {
-                  notifications = notifications.where((n) => n.type == 'reservation').toList();
-                } else if (_filter == 'menu') {
-                  notifications = notifications.where((n) => n.type == 'menu' || n.type == 'system').toList();
-                }
-
-                if (notifications.isEmpty) {
-                  return Center(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const Icon(Icons.notifications_off_outlined, size: 64, color: AppColors.secondary),
-                        const SizedBox(height: 16),
-                        Text('No tienes notificaciones', style: AppTextStyles.headline),
-                        const SizedBox(height: 6),
-                        Text('Las interacciones de la comunidad aparecerán aquí.', style: AppTextStyles.subtle),
-                      ],
-                    ),
-                  );
-                }
-
-                return ListView.separated(
-                  padding: const EdgeInsets.all(16),
-                  itemCount: notifications.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 10),
-                  itemBuilder: (context, i) {
-                    final n = notifications[i];
-                    final color = _getColorForType(n.type);
-                    final icon = _getIconForType(n.type);
-
-                    return Dismissible(
-                      key: Key(n.id),
-                      direction: DismissDirection.endToStart,
-                      onDismissed: (_) {
-                        NotificationService.deleteNotification(n.id);
-                      },
-                      background: Container(
-                        alignment: Alignment.centerRight,
-                        padding: const EdgeInsets.only(right: 20),
-                        decoration: BoxDecoration(
-                          color: Colors.red,
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        child: const Icon(Icons.delete_outline_rounded, color: Colors.white, size: 24),
-                      ),
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: n.read ? Theme.of(context).cardColor : AppColors.primary.withValues(alpha: 0.06),
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: n.read ? AppColors.divider : AppColors.primary.withValues(alpha: 0.3)),
-                        ),
-                        child: ListTile(
-                          onTap: () {
-                            if (!n.read) NotificationService.markAsRead(n.id);
-                          },
-                          leading: CircleAvatar(
-                            backgroundColor: color.withValues(alpha: 0.15),
-                            child: Icon(icon, color: color, size: 20),
-                          ),
-                          title: Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  n.title,
-                                  style: AppTextStyles.title.copyWith(fontSize: 14, fontWeight: n.read ? FontWeight.normal : FontWeight.bold),
-                                ),
-                              ),
-                              if (!n.read)
-                                Container(
-                                  width: 8,
-                                  height: 8,
-                                  decoration: const BoxDecoration(color: AppColors.primary, shape: BoxShape.circle),
-                                ),
-                            ],
-                          ),
-                          subtitle: Padding(
-                            padding: const EdgeInsets.only(top: 4),
-                            child: Text(n.body, style: AppTextStyles.body.copyWith(fontSize: 13)),
-                          ),
-                          trailing: IconButton(
-                            icon: const Icon(Icons.close_rounded, size: 18, color: Colors.grey),
-                            onPressed: () {
-                              NotificationService.deleteNotification(n.id);
-                            },
-                          ),
-                        ),
-                      ),
-                    ).animate(delay: Duration(milliseconds: 30 * i)).fadeIn(duration: 200.ms);
-                  },
-                );
-              },
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildFilterChip(String key, String label) {
-    final isSelected = _filter == key;
-    return ChoiceChip(
-      label: Text(label, style: TextStyle(color: isSelected ? Colors.white : AppColors.textPrimary, fontSize: 12, fontWeight: FontWeight.bold)),
-      selected: isSelected,
-      selectedColor: AppColors.primary,
-      backgroundColor: AppColors.background,
-      onSelected: (_) => setState(() => _filter = key),
-    );
+  Widget build(BuildContext context){
+    final visible=items.where((n)=>filter==null||n.type==filter);
+    return Scaffold(appBar:AppBar(title:const Text('Avisos'),actions:[
+        IconButton(tooltip:'Preferencias',icon:const Icon(Icons.tune),onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const DeliveryPreferences()))),
+      IconButton(tooltip:'Actualizar',onPressed:reloadLive,icon:const Icon(Icons.refresh)),
+      IconButton(tooltip:'Marcar todas como leídas',onPressed:busy?null:()=>change(NotificationService.markAllAsRead),icon:const Icon(Icons.done_all)),
+      IconButton(tooltip:'Vaciar avisos',icon:const Icon(Icons.delete_outline),onPressed:busy?null:()async{
+        final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+          title:const Text('¿Vaciar avisos?'),content:const Text('Las solicitudes de seguimiento se conservan.'),
+          actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancelar')),
+            FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Vaciar'))]));
+        if(ok==true && mounted)await change(NotificationService.clearAllNotifications);
+      })
+    ]),body:RefreshIndicator(onRefresh:reloadLive,child:ListView(
+      physics:const AlwaysScrollableScrollPhysics(),children:[
+      if(loading||busy)const LinearProgressIndicator(),
+      if(message!=null) ListTile(title:Text(message!),trailing:const Icon(Icons.refresh),onTap:reloadLive),
+      if(context.watch<AuthProvider>().user?.role=='foodie')...[
+        ListTile(title:Text('Solicitudes pendientes (${pending.length})'),onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const PrivacyScreen()))),
+        for(final r in pending) ListTile(title:Text('@${r["username"]}'),onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>ProfileScreen(userId:r['id']))),
+          trailing:Wrap(children:[for(final a in [true,false])
+            IconButton(tooltip:a?'Aceptar solicitud':'Rechazar solicitud',icon:Icon(a?Icons.check:Icons.close),
+              onPressed:busy?null:()=>change(()=>NotificationService.decide(r['id'],a))) ])),
+      ],
+      Wrap(spacing:5,children:[for(final t in <String?>{null,...items.map((n)=>n.type)})
+        ChoiceChip(label:Text(t?.replaceAll('_',' ')??'Todas'),selected:t==filter,onSelected:(_)=>setState(()=>filter=t))]),
+      if(!loading && message==null && visible.isEmpty)const ListTile(title:Text('Sin avisos en esta sección')),
+      for(final n in visible)ListTile(key:ValueKey(n.id),
+        leading:Icon(n.read?Icons.drafts_outlined:Icons.mark_email_unread),
+        title:Text(n.title,style:TextStyle(fontWeight:n.read?FontWeight.normal:FontWeight.bold)),
+        subtitle:Text('${n.body}\n${n.createdAt.toLocal().toString().split(".").first}'),
+        onTap:busy?null:()=>open(n),trailing:IconButton(tooltip:'Eliminar aviso',icon:const Icon(Icons.delete_outline),
+            onPressed:busy?null:()=>change(()=>NotificationService.deleteNotification(n.id)))),
+    ])));
   }
 }

@@ -69,8 +69,11 @@ public class User {
     @Formula("(select count(*) from seguidores f where f.seguidor_id = id)")
     private int followingCount;
 
-    @Formula("(select count(*) from publicaciones p where p.cliente_id = id and p.deleted_at is null)")
+    @Formula("(select count(*) from publicaciones p where p.cliente_id = id and p.deleted_at is null and p.estado='publicada' and p.es_publica=1)")
     private int postsCount;
+
+    @Column(name="private_account", nullable=false)
+    private boolean privateAccount;
 
     @PrePersist
     public void prePersist() {

@@ -14,26 +14,14 @@ class SmartRecommendationModal extends StatefulWidget {
 }
 
 class _SmartRecommendationModalState extends State<SmartRecommendationModal> {
-  String _budget = '< \$30.000 COP';
-  String _occasion = 'Cita Romántica 💕';
+  String _budget = 'Nivel 1';
   String _zone = 'Zona T / Rosa';
 
   bool _calculating = false;
   List<Map<String, dynamic>> _recommendations = [];
   final ApiService _apiService = ApiService();
 
-  static const List<String> _budgets = [
-    '< \$30.000 COP',
-    '\$30.000 - \$60.000 COP',
-    '> \$60.000 COP',
-  ];
-
-  static const List<String> _occasions = [
-    'Cita Romántica 💕',
-    'Reunión Ejecutiva 💼',
-    'Salida Familiar 👨‍👩‍👧‍👦',
-    'Amigos / Fiesta 🎉',
-  ];
+  static const _budgets = ['Nivel 1','Nivel 2','Nivel 3','Nivel 4'];
 
   static const List<String> _zones = [
     'Zona T / Rosa',
@@ -54,15 +42,13 @@ class _SmartRecommendationModalState extends State<SmartRecommendationModal> {
       for (var i = 0; i < list.length; i++) {
         final rest = list[i];
 
-        int score = 80;
-        if (rest.address.toLowerCase().contains(_zone.split(' ').first.toLowerCase())) {
-          score += 15;
-        }
-        if (rest.ratingAverage >= 4.5) {
-          score += 5;
-        }
-
-        score = score.clamp(75, 99);
+        final budget = _budgets.indexOf(_budget)+1;
+        final zone = _zone.split(' / ').first.toLowerCase();
+        final score = [
+          rest.address.toLowerCase().contains(zone),
+          rest.priceRange!=null && rest.priceRange!<=budget,
+        ].where((matched)=>matched).length;
+        if (score==0) continue;
 
         results.add({
           'restaurant': rest,
@@ -70,7 +56,12 @@ class _SmartRecommendationModalState extends State<SmartRecommendationModal> {
         });
       }
 
-      results.sort((a, b) => (b['match'] as int).compareTo(a['match'] as int));
+      results.sort((a,b){
+        final byMatch=(b['match'] as int).compareTo(a['match'] as int);
+        return byMatch!=0 ? byMatch :
+          (b['restaurant'] as RestaurantModel).ratingAverage.compareTo((a['restaurant'] as RestaurantModel).ratingAverage);
+      });
+      if(mounted && results.isEmpty) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('No hay coincidencias para esas preferencias.')));
 
       if (mounted) {
         setState(() {
@@ -110,7 +101,7 @@ class _SmartRecommendationModalState extends State<SmartRecommendationModal> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Asistente Recomendador IA', style: AppTextStyles.headline.copyWith(fontSize: 16)),
+                    Text('Preferencias de búsqueda', style: AppTextStyles.headline.copyWith(fontSize: 16)),
                     Text('Encuentra el lugar perfecto en Bogotá', style: AppTextStyles.caption, maxLines: 1, overflow: TextOverflow.ellipsis),
                   ],
                 ),
@@ -124,7 +115,7 @@ class _SmartRecommendationModalState extends State<SmartRecommendationModal> {
           const SizedBox(height: 16),
 
           if (_recommendations.isEmpty) ...[
-            Text('1. Presupuesto aproximado por persona:', style: AppTextStyles.title.copyWith(fontSize: 14)),
+            Text('1. Nivel máximo de precio:', style: AppTextStyles.title.copyWith(fontSize: 14)),
             const SizedBox(height: 8),
             Wrap(
               spacing: 8,
@@ -144,27 +135,9 @@ class _SmartRecommendationModalState extends State<SmartRecommendationModal> {
             ),
             const SizedBox(height: 16),
 
-            Text('2. Ocasión de la visita:', style: AppTextStyles.title.copyWith(fontSize: 14)),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              children: _occasions.map((o) {
-                final isSel = _occasion == o;
-                return ChoiceChip(
-                  label: Text(o),
-                  selected: isSel,
-                  selectedColor: AppColors.primary.withValues(alpha: 0.15),
-                  labelStyle: TextStyle(
-                    color: isSel ? AppColors.primary : AppColors.textPrimary,
-                    fontWeight: isSel ? FontWeight.bold : FontWeight.normal,
-                  ),
-                  onSelected: (_) => setState(() => _occasion = o),
-                );
-              }).toList(),
-            ),
-            const SizedBox(height: 16),
 
-            Text('3. Zona preferida en Bogotá:', style: AppTextStyles.title.copyWith(fontSize: 14)),
+
+            Text('2. Zona preferida en Bogotá:', style: AppTextStyles.title.copyWith(fontSize: 14)),
             const SizedBox(height: 8),
             Wrap(
               spacing: 8,
@@ -196,7 +169,7 @@ class _SmartRecommendationModalState extends State<SmartRecommendationModal> {
                 icon: _calculating
                     ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                     : const Icon(Icons.auto_awesome_rounded, color: Colors.white),
-                label: const Text('Generar Recomendación IA', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
+                label: const Text('Ver recomendaciones', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
               ),
             ),
           ] else ...[
@@ -251,7 +224,7 @@ class _SmartRecommendationModalState extends State<SmartRecommendationModal> {
                         children: [
                           Expanded(child: Text(rest.name, style: AppTextStyles.title.copyWith(fontSize: 16))),
                           Chip(
-                            label: Text('$match% Match 🔥', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11)),
+                            label: Text('$match/2 criterios', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11)),
                             backgroundColor: AppColors.primary,
                             visualDensity: VisualDensity.compact,
                             padding: EdgeInsets.zero,
@@ -264,7 +237,7 @@ class _SmartRecommendationModalState extends State<SmartRecommendationModal> {
                           const SizedBox(height: 4),
                           Text('${rest.category} • ${rest.address}', style: AppTextStyles.caption),
                           const SizedBox(height: 2),
-                          Text('${rest.ratingAverage} ★ (${rest.reviewsCount} reseñas)', style: AppTextStyles.caption.copyWith(color: AppColors.accent, fontWeight: FontWeight.bold)),
+                          Text('${rest.ratingAverage} de 5 (${rest.reviewsCount} reseñas)', style: AppTextStyles.caption.copyWith(color: AppColors.accent, fontWeight: FontWeight.bold)),
                         ],
                       ),
                       onTap: () {

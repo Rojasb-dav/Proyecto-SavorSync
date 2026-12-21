@@ -42,6 +42,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final EmployeeRepository employees;
     private final ObjectMapper objectMapper;
 
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private co.edu.umb.foodies.backend.controller.LiveUpdates live;
+
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         if ("OPTIONS".equalsIgnoreCase(request.getMethod())) return true;
@@ -58,6 +61,14 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
                                     FilterChain filterChain) throws ServletException, IOException {
+        if ("/api/v1/sync".equals(request.getRequestURI()) && "GET".equals(request.getMethod())) {
+            if (live == null || !live.authenticateUpgrade(request)) {
+                unauthorized(response);
+                return;
+            }
+            filterChain.doFilter(request, response);
+            return;
+        }
         String token = JwtUtil.bearerToken(request.getHeader(HttpHeaders.AUTHORIZATION));
         if (token == null || token.isBlank()) {
             filterChain.doFilter(request, response);

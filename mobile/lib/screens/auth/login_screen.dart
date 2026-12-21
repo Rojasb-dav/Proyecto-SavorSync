@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../../core/constants/colors.dart';
 import '../../core/constants/text_styles.dart';
 import '../../providers/auth_provider.dart';
+import '../home/home_screen.dart';
 import '../shell/role_based_shell.dart';
 import 'forgot_password_screen.dart';
 import 'email_verification_screen.dart';
@@ -22,7 +23,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _obscure = true;
-  String _activeTab = 'foodie'; // 'foodie' | 'admin'
+
 
   @override
   void dispose() {
@@ -144,63 +145,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         const SizedBox(height: 12),
                       ],
 
-                      // Selector de Pestaña de Acceso (Foodie vs Admin)
-                      Container(
-                        padding: const EdgeInsets.all(4),
-                        decoration: BoxDecoration(
-                          color: AppColors.background,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: AppColors.divider),
-                        ),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: GestureDetector(
-                                onTap: () => setState(() => _activeTab = 'foodie'),
-                                child: AnimatedContainer(
-                                  duration: const Duration(milliseconds: 200),
-                                  padding: const EdgeInsets.symmetric(vertical: 10),
-                                  decoration: BoxDecoration(
-                                    color: _activeTab == 'foodie' ? AppColors.primary : Colors.transparent,
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  child: Text(
-                                    '🥑 Foodie / Comensal',
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(
-                                      color: _activeTab == 'foodie' ? Colors.white : AppColors.textPrimary,
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 13,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            Expanded(
-                              child: GestureDetector(
-                                onTap: () => setState(() => _activeTab = 'admin'),
-                                child: AnimatedContainer(
-                                  duration: const Duration(milliseconds: 200),
-                                  padding: const EdgeInsets.symmetric(vertical: 10),
-                                  decoration: BoxDecoration(
-                                    color: _activeTab == 'admin' ? AppColors.primary : Colors.transparent,
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  child: Text(
-                                    '🏪 Admin / Moderador',
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(
-                                      color: _activeTab == 'admin' ? Colors.white : AppColors.textPrimary,
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 13,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
+                      Text('El acceso se adapta al rol de tu cuenta.', style: AppTextStyles.caption),
                       const SizedBox(height: 24),
 
                       _animated(
@@ -210,7 +155,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           keyboardType: TextInputType.emailAddress,
                           textInputAction: TextInputAction.next,
                           decoration: InputDecoration(
-                            hintText: _activeTab == 'foodie' ? 'Correo electrónico' : 'Correo institucional / admin',
+                            hintText: 'Correo electrónico',
                             prefixIcon: const Icon(Icons.alternate_email_rounded),
                           ),
                           validator: (v) => (v == null || !v.contains('@'))
@@ -274,50 +219,21 @@ class _LoginScreenState extends State<LoginScreen> {
                                     child: CircularProgressIndicator(
                                         strokeWidth: 2.4, color: Colors.white),
                                   )
-                                : Text(_activeTab == 'foodie' ? 'Iniciar Sesión como Foodie' : 'Ingresar al Panel de Gestión'),
+                                : const Text('Iniciar sesión'),
                           ),
                         ),
                       ),
 
-                      // Botón de Google Sign-In (SÓLO PARA FOODIES)
-                      if (_activeTab == 'foodie') ...[
-                        const SizedBox(height: 16),
-                        Row(
-                          children: [
-                            const Expanded(child: Divider()),
-                            Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 12),
-                              child: Text('o ingresa con', style: AppTextStyles.caption),
-                            ),
-                            const Expanded(child: Divider()),
-                          ],
-                        ),
-                        const SizedBox(height: 16),
-                        _animated(
-                          delay: 360,
-                          child: OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(
-                              minimumSize: const Size.fromHeight(50),
-                              side: const BorderSide(color: AppColors.divider),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                            ),
-                            onPressed: null,
-                            icon: Container(
-                              padding: const EdgeInsets.all(4),
-                              decoration: BoxDecoration(
-                                color: Colors.red.withValues(alpha: 0.1),
-                                shape: BoxShape.circle,
-                              ),
-                              child: const Icon(Icons.g_mobiledata_rounded, color: Colors.red, size: 24),
-                            ),
-                            label: const Text(
-                              'Google no disponible temporalmente',
-                              style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.bold),
-                            ),
-                          ),
-                        ),
-                      ],
 
+
+                      TextButton(
+                        onPressed: auth.loading
+                            ? null
+                            : () => Navigator.of(context).push(MaterialPageRoute(
+                                  builder: (_) => const HomeScreen(asVisitor: true),
+                                )),
+                        child: const Text('Explorar como visitante'),
+                      ),
                       const SizedBox(height: 16),
                       _animated(
                         delay: 400,

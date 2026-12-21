@@ -49,9 +49,17 @@ public class ReservationController {
     @PutMapping("/{id}")
     public ResponseEntity<ReservationDTO> updateStatus(@PathVariable String id, @RequestBody Map<String, Object> body,
                                                        HttpServletRequest request) {
-        requireRestaurantAdmin(request);
         Object raw = body.get("estado") != null ? body.get("estado") : body.get("status");
         Reservation.ReservationStatus status = parseStatus(raw == null ? null : raw.toString());
+        if (status == null || (body.containsKey("status") && body.containsKey("estado")
+                && parseStatus(String.valueOf(body.get("status"))) != status))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Estado inválido");
+        if (request.isUserInRole("FOODIE")) {
+            if (status != Reservation.ReservationStatus.cancelada)
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+            return ResponseEntity.ok(reservations.cancelOwn(id, request.getUserPrincipal().getName()));
+        }
+        requireRestaurantAdmin(request);
         return ResponseEntity.ok(reservations.updateStatus(id, status, request.getUserPrincipal().getName()));
     }
 

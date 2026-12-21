@@ -1,4 +1,10 @@
+import 'dart:convert';
+import 'package:geolocator/geolocator.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import '../profile/profile_screen.dart';
+import 'package:provider/provider.dart';
+import '../../providers/auth_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_rating_bar/flutter_rating_bar.dart';
 
@@ -10,7 +16,9 @@ import '../../widgets/smart_recommendation_modal.dart';
 import '../restaurants/restaurant_detail_screen.dart';
 
 class SearchScreen extends StatefulWidget {
-  const SearchScreen({super.key});
+  const SearchScreen({super.key, this.asVisitor = false});
+
+  final bool asVisitor;
 
   @override
   State<SearchScreen> createState() => _SearchScreenState();
@@ -24,14 +32,54 @@ class _SearchScreenState extends State<SearchScreen> {
   String _selectedCategory = 'Todos';
   bool _loading = true;
 
-  final List<String> _categories = const [
-    'Todos',
-    'Parrilla',
-    'Postres',
-    'Asiática',
-    'Hamburguesas',
-    'Italiana',
-  ];
+  int _limit = 20, _price = 0, _stars = 0, _radius = 0;
+  String _order = 'Relevancia';
+  Position? _position;
+  bool _offline = false;
+  List<String> _recent = [];
+  String? _key;
+  Future<void> _history(String q, {bool remove=false}) async {
+    final key=_key;
+    if (key==null || q.isEmpty || widget.asVisitor) return;
+    setState(()=>_recent=[if(!remove)q,..._recent.where((v)=>v!=q)].take(10).toList());
+    await (await SharedPreferences.getInstance()).setStringList(key,_recent);
+  }
+  List<String> get _categories => ['Todos', ..._allRestaurants.map((r)=>r.category).toSet()];
+
+  double _distance(RestaurantModel r) => !r.hasLocation || _position == null ? double.infinity :
+      Geolocator.distanceBetween(_position!.latitude,_position!.longitude,r.latitude,r.longitude)/1000;
+
+  Future<void> _nearby(int km) async {
+    if (km>0) {
+      try {
+        var permission=await Geolocator.checkPermission();
+        if(permission==LocationPermission.denied) permission=await Geolocator.requestPermission();
+        if(permission!=LocationPermission.always && permission!=LocationPermission.whileInUse) throw StateError('permiso');
+        _position=await Geolocator.getCurrentPosition().timeout(const Duration(seconds:10));
+      } catch (_) {
+        if(mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Activa la ubicación y concede el permiso para filtrar por distancia.')));
+        return;
+      }
+    }
+    if(!mounted)return;
+    _radius=km;
+    _applyFilters();
+  }
+
+  Future<void> _people() async {
+    try {
+      final list=(await _apiService.dio.get('/suggestions')).data as List;
+      if(!mounted)return;
+      showModalBottomSheet<void>(context:context,builder:(sheet)=>SafeArea(child:list.isEmpty
+        ? const ListTile(title:Text('Sin sugerencias nuevas'))
+        : ListView(children:[for(final person in list) ListTile(title:Text('@${person["username"]}'),subtitle:Text(person['pending']==1?'Solicitud enviada':person['private_account']==true||person['private_account']==1?'Cuenta privada':'Cuenta pública'),onTap:(){
+          Navigator.pop(sheet);
+          Navigator.push(context,MaterialPageRoute(builder:(_)=>ProfileScreen(userId:person['id'] as String)));
+        })])));
+    } catch (_) {
+      if(mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('No se pudieron cargar sugerencias.')));
+    }
+  }
 
   @override
   void initState() {
@@ -40,22 +88,40 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   Future<void> _loadRestaurants() async {
+    final id=widget.asVisitor?null:context.read<AuthProvider>().user?.id;
+    final prefs=await SharedPreferences.getInstance();
+    if(!mounted)return;
+    _key=id==null?null:'search.$id';
+    _recent=_key==null?[]:prefs.getStringList(_key!)??[];
     try {
-      final list = await _apiService.getRestaurants();
-      if (mounted) {
-        setState(() {
-          _allRestaurants = list;
-          _filteredRestaurants = list;
-          _loading = false;
-        });
-      }
+      final list = await _apiService.getRestaurants(asVisitor:true);
+      if(!mounted)return;
+      _allRestaurants=list;
+      _loading=false;
+      _offline=false;
+      _applyFilters();
+      await prefs.setString('public.catalog.v1',jsonEncode([for(final r in list) {
+        'id':r.id,'name':r.name,'category':r.category,'address':r.address,
+        'latitude':r.latitude,'longitude':r.longitude,'hasLocation':r.hasLocation,
+        'ratingAverage':r.ratingAverage,'reviewsCount':r.reviewsCount,'priceRange':r.priceRange,
+        'imageUrl':r.imageUrl,'status':r.status
+      }]));
     } catch (_) {
-      if (mounted) {
-        setState(() {
-          _loading = false;
-        });
-      }
+      if(!mounted)return;
+      _offline=true;
+      _loading=false;
+      try {
+        _allRestaurants=(jsonDecode(prefs.getString('public.catalog.v1')??'[]') as List)
+          .map((r)=>RestaurantModel.fromJson(r as Map<String,dynamic>)).toList();
+      } catch (_) { _allRestaurants=[]; }
+      _applyFilters();
     }
+  }
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
   }
 
   void _applyFilters() {
@@ -68,8 +134,19 @@ class _SearchScreenState extends State<SearchScreen> {
             r.category.toLowerCase().contains(query);
         final matchesCategory =
             _selectedCategory == 'Todos' || r.category == _selectedCategory;
-        return matchesQuery && matchesCategory;
+        return matchesQuery && matchesCategory && (_price==0||r.priceRange==_price)
+            && r.ratingAverage>=_stars && (_radius==0||_distance(r)<=_radius);
       }).toList();
+      _limit=20;
+      _filteredRestaurants.sort((a,b)=> switch(_order){
+        'Relevancia'=>a.name.toLowerCase().startsWith(query)==b.name.toLowerCase().startsWith(query)
+            ? b.ratingAverage.compareTo(a.ratingAverage)
+            : a.name.toLowerCase().startsWith(query)?-1:1,
+          'Calificación'=>b.ratingAverage.compareTo(a.ratingAverage),
+        'Precio'=>(a.priceRange??5).compareTo(b.priceRange??5),
+        'Distancia'=>_distance(a).compareTo(_distance(b)),
+        _=>a.name.compareTo(b.name),
+      });
     });
   }
 
@@ -82,9 +159,10 @@ class _SearchScreenState extends State<SearchScreen> {
       appBar: AppBar(
         title: Text('Descubre Restaurantes', style: TextStyle(color: textColor)),
         actions: [
-          IconButton(
+          if (!widget.asVisitor) IconButton(icon:const Icon(Icons.people_outline),tooltip:'Foodies sugeridos',onPressed:_people),
+          if (!widget.asVisitor) IconButton(
             icon: const Icon(Icons.auto_awesome_rounded, color: AppColors.primary),
-            tooltip: 'Recomendador IA por Presupuesto y Ocasión',
+            tooltip: 'Recomendaciones por preferencias',
             onPressed: () {
               showModalBottomSheet(
                 context: context,
@@ -105,6 +183,10 @@ class _SearchScreenState extends State<SearchScreen> {
               child: TextFormField(
                 controller: _searchCtrl,
                 onChanged: (_) => _applyFilters(),
+                onFieldSubmitted:(s){
+                  final q=s.trim();
+                  _history(q);
+                },
                 decoration: InputDecoration(
                   hintText: 'Buscar restaurantes o comida...',
                   prefixIcon: const Icon(Icons.search_rounded),
@@ -120,6 +202,14 @@ class _SearchScreenState extends State<SearchScreen> {
                 ),
               ),
             ),
+            if(_offline) TextButton(onPressed:_loadRestaurants, child:const Text('Sin conexión · Catálogo guardado · Reintentar')),
+            SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[
+              PopupMenuButton<int>(onSelected:(v){_price=v;_applyFilters();},itemBuilder:(_)=>[for(int i=0;i<=4;i++)PopupMenuItem(value:i,child:Text(i==0?'Todos los precios':'Nivel $i'))],child:Chip(label:Text(_price==0?'Precio':'Nivel $_price'))),
+              PopupMenuButton<int>(onSelected:(v){_stars=v;_applyFilters();},itemBuilder:(_)=>[for(int i=0;i<=5;i++)PopupMenuItem(value:i,child:Text('$i estrellas o más'))],child:Chip(label:Text('$_stars+ estrellas'))),
+              PopupMenuButton<int>(onSelected:_nearby,itemBuilder:(_)=>[for(final i in [0,1,5,10,20])PopupMenuItem(value:i,child:Text(i==0?'Sin límite':'$i km'))],child:Chip(label:Text(_radius==0?'Distancia':'$_radius km'))),
+              PopupMenuButton<String>(onSelected:(v){_order=v;_applyFilters();},itemBuilder:(_)=>[for(final s in ['Relevancia','Nombre','Precio','Calificación',if(_position!=null)'Distancia'])PopupMenuItem(value:s,child:Text(s))],child:Chip(label:Text('Orden: $_order'))),
+              for(final s in _recent) InputChip(label:Text(s),onPressed:(){_searchCtrl.text=s;_applyFilters();},onDeleted:()=>_history(s,remove:true)),
+            ])),
             SizedBox(
               height: 44,
               child: ListView.separated(
@@ -160,16 +250,17 @@ class _SearchScreenState extends State<SearchScreen> {
                       ? Center(child: Text('No se encontraron restaurantes', style: TextStyle(color: textColor)))
                       : ListView.separated(
                           padding: const EdgeInsets.all(16),
-                          itemCount: _filteredRestaurants.length,
+                    itemCount: _filteredRestaurants.length>_limit ? _limit+1 : _filteredRestaurants.length,
                           separatorBuilder: (_, __) => const SizedBox(height: 12),
                           itemBuilder: (context, i) {
-                            final r = _filteredRestaurants[i];
+                      if(i==_limit)return TextButton(onPressed:()=>setState(()=>_limit+=20),child:const Text('Ver más restaurantes'));
+                      final r = _filteredRestaurants[i];
                             return GestureDetector(
                               onTap: () {
                                 Navigator.push(
                                   context,
                                   MaterialPageRoute(
-                                    builder: (_) => RestaurantDetailScreen(restaurant: r),
+                                    builder: (_) => RestaurantDetailScreen(restaurant: r, asVisitor: widget.asVisitor),
                                   ),
                                 );
                               },
@@ -184,7 +275,8 @@ class _SearchScreenState extends State<SearchScreen> {
                                   children: [
                                     ClipRRect(
                                       borderRadius: BorderRadius.circular(12),
-                                      child: CachedNetworkImage(
+                                      child: r.imageUrl.isEmpty ? const SizedBox(width:84,height:84,child:Icon(Icons.storefront)) : CachedNetworkImage(
+                                        errorWidget: (_,__,___)=>const Icon(Icons.storefront),
                                         imageUrl: r.imageUrl,
                                         width: 84,
                                         height: 84,

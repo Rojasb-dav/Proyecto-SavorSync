@@ -6,6 +6,7 @@ class NotificationModel {
   final String type; // 'like', 'comment', 'follow', 'reservation', 'system'
   final bool read;
   final DateTime createdAt;
+  final String? resource;
   final String? targetId;
 
   NotificationModel({
@@ -16,6 +17,7 @@ class NotificationModel {
     required this.type,
     this.read = false,
     required this.createdAt,
+    this.resource,
     this.targetId,
   });
 
@@ -28,13 +30,14 @@ class NotificationModel {
 
     return NotificationModel(
       id: json['id'] as String? ?? '',
-      userId: (json['userId'] ?? json['cliente_id']) as String? ?? '',
+      userId: (json['userId'] ?? json['clienteId'] ?? json['cliente_id'] ?? json['employeeId']) as String? ?? '',
       title: (json['title'] ?? json['titulo']) as String? ?? 'Notificación SavorSync',
       body: (json['body'] ?? json['mensaje']) as String? ?? '',
       type: (json['type'] ?? json['tipo']) as String? ?? 'system',
-      read: (json['read'] ?? json['leida']) as bool? ?? false,
+      read: const [true,1].contains(json['read'] ?? json['leida']),
       createdAt: dt,
-      targetId: (json['targetId'] ?? json['target_id']) as String?,
+      resource: json['resource'] as String?,
+      targetId: (json['resourceId'] ?? json['targetId'] ?? json['target_id']) as String?,
     );
   }
 

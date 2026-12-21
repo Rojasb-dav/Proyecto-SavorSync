@@ -14,6 +14,21 @@ public interface FollowRepository extends JpaRepository<Follow, String> {
             """, nativeQuery = true)
     java.util.Optional<String> findPairForUpdate(String followerId, String followedId);
 
+    @Modifying
+    @Query(value="INSERT INTO solicitudes_seguimiento(solicitante,destino) VALUES(:a,:b) ON DUPLICATE KEY UPDATE solicitante=solicitante", nativeQuery=true)
+    void request(String a, String b);
+
+    @Query(value="SELECT COUNT(*) FROM solicitudes_seguimiento WHERE solicitante=:a AND destino=:b",nativeQuery=true)
+    int pending(String a, String b);
+
+    @Modifying
+    @Query(value="DELETE FROM solicitudes_seguimiento WHERE destino=:owner",nativeQuery=true)
+    void dismissIncoming(String owner);
+
+    @Modifying
+    @Query(value="DELETE FROM solicitudes_seguimiento WHERE solicitante=:a AND destino=:b", nativeQuery=true)
+    void cancel(String a, String b);
+
     boolean existsByFollowerIdAndFollowedId(String followerId, String followedId);
 
     @Modifying

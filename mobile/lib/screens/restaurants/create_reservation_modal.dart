@@ -5,7 +5,6 @@ import 'package:provider/provider.dart';
 import '../../core/constants/colors.dart';
 import '../../core/constants/text_styles.dart';
 import '../../core/services/api_service.dart';
-import '../../core/services/notification_service.dart';
 import '../../models/restaurant_model.dart';
 import '../../providers/auth_provider.dart';
 import 'reservation_ticket_modal.dart';
@@ -66,37 +65,19 @@ class _CreateReservationModalState extends State<CreateReservationModal> {
         'estado': 'pendiente',
       });
 
-      if (widget.restaurant.ownerId.isNotEmpty) {
-        NotificationService.sendNotification(
-          targetUserId: widget.restaurant.ownerId,
-          title: 'Nueva Solicitud de Reserva 🏪',
-          body: 'Nueva reserva de $clienteNombre para $_numPersonas personas el $fechaStr.',
-          type: 'reservation',
-          targetId: res.id,
-        );
-      }
+      // El backend registra el aviso al titular en la transacción de reserva.
 
       if (!mounted) return;
       setState(() => _loading = false);
-      Navigator.pop(context);
-
-      showDialog(
-        context: context,
-        builder: (_) => ReservationTicketModal(
-          reservationId: res.id,
-          restaurantName: widget.restaurant.name,
-          clienteNombre: clienteNombre,
-          fechaReserva: fechaStr,
-          horaReserva: horaStr,
-          numPersonas: _numPersonas,
-          estado: 'pendiente',
-        ),
-      );
+      final navigator = Navigator.of(context);
+      navigator.pop();
+      showDialog(context:navigator.context,
+        builder: (_) => ReservationTicketModal(reservation: res));
     } catch (e) {
       if (!mounted) return;
       setState(() => _loading = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error al procesar reserva: $e')),
+        const SnackBar(content: Text('Revisa el horario y la conexión antes de volver a reservar.')),
       );
     }
   }

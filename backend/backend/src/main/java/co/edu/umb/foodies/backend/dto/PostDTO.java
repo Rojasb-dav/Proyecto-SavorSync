@@ -12,6 +12,9 @@ import java.time.LocalDateTime;
 @AllArgsConstructor
 @Builder
 public class PostDTO {
+    private java.util.List<String> imageUrls;
+    private String status;
+    private Boolean publicVisible;
 
     @JsonProperty("id")
     private String id;

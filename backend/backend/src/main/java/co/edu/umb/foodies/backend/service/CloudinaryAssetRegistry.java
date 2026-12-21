@@ -76,6 +76,9 @@ public class CloudinaryAssetRegistry {
     }
     private boolean isOwnedReference(String ownerId, String referenceType, String referenceId) {
         if ("profile".equals(referenceType)) return ownerId.equals(referenceId);
+        if ("restaurant".equals(referenceType)) return !jdbc.queryForList("""
+                SELECT id FROM restaurantes WHERE id=? AND owner_id=? AND deactivated_at IS NULL FOR UPDATE
+                """,String.class,referenceId,ownerId).isEmpty();
         if (!"post".equals(referenceType)) return false;
         return !jdbc.queryForList("""
                 SELECT id FROM publicaciones

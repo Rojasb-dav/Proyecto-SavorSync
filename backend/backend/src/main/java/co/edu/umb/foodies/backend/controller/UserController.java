@@ -64,6 +64,12 @@ public class UserController {
         return ResponseEntity.ok(userService.toggleUserStatus(id));
     }
 
+    @PostMapping("/me/deactivate")
+    public ResponseEntity<Void> deactivate(HttpServletRequest request) {
+        userService.deleteUser(request.getUserPrincipal().getName());
+        return ResponseEntity.noContent().build();
+    }
+
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> deleteUser(@PathVariable String id) {
         userService.deleteUser(id);

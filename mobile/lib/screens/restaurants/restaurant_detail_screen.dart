@@ -1,3 +1,4 @@
+import '../../core/services/live_sync.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_rating_bar/flutter_rating_bar.dart';
@@ -7,7 +8,7 @@ import 'package:provider/provider.dart';
 import '../../core/constants/colors.dart';
 import '../../core/constants/text_styles.dart';
 import '../../core/services/api_service.dart';
-import '../../core/utils/token_storage.dart';
+
 import '../../models/menu_item_model.dart';
 import '../../models/post_model.dart';
 import '../../models/restaurant_model.dart';
@@ -17,20 +18,31 @@ import 'create_reservation_modal.dart';
 
 class RestaurantDetailScreen extends StatefulWidget {
   final RestaurantModel restaurant;
-  const RestaurantDetailScreen({super.key, required this.restaurant});
+  const RestaurantDetailScreen({super.key, required this.restaurant, this.asVisitor = false});
+
+  final bool asVisitor;
 
   @override
   State<RestaurantDetailScreen> createState() => _RestaurantDetailScreenState();
 }
 
-class _RestaurantDetailScreenState extends State<RestaurantDetailScreen> with SingleTickerProviderStateMixin {
+class _RestaurantDetailScreenState extends State<RestaurantDetailScreen> with SingleTickerProviderStateMixin, LiveView<RestaurantDetailScreen> {
+  @override
+  Future<void> reloadLive() async { await _loadData(); }
+
   bool _isFavorite = false;
   List<PostModel> _communityReviews = [];
-  List<PostModel> _officialPosts = [];
+  List<Map<String,dynamic>> _officialPosts = [];
+  Map _details={};
+  bool _visited=false;
+  Future<void> _visit() async{
+    try{await _apiService.dio.post('/restaurants/${widget.restaurant.id}/visit',options:ApiService.authRequestOptions());}
+    catch(_){ /* El contador no bloquea la consulta. */ }
+  }
   List<MenuItemModel> _menuItems = [];
   bool _loadingPosts = true;
   final ApiService _apiService = ApiService();
-  final TokenStorage _tokenStorage = TokenStorage();
+  bool _changing = false, _failed = false;
   late TabController _tabController;
 
   final _currencyFormat = NumberFormat.currency(locale: 'es_CO', symbol: '\$', decimalDigits: 0);
@@ -39,7 +51,7 @@ class _RestaurantDetailScreenState extends State<RestaurantDetailScreen> with Si
   void initState() {
     super.initState();
     _tabController = TabController(length: 3, vsync: this);
-    _checkFavoriteStatus();
+    if (!widget.asVisitor) _checkFavoriteStatus();
     _loadData();
   }
 
@@ -50,44 +62,52 @@ class _RestaurantDetailScreenState extends State<RestaurantDetailScreen> with Si
   }
 
   Future<void> _checkFavoriteStatus() async {
-    final isFav = await _tokenStorage.isRestaurantFavorite(widget.restaurant.id);
-    if (mounted) {
-      setState(() => _isFavorite = isFav);
+    try {
+      final ids = await _apiService.favorites();
+      if (mounted) setState(() => _isFavorite = ids.contains(widget.restaurant.id));
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('No se pudieron consultar los favoritos.')));
     }
   }
 
   Future<void> _toggleFavorite() async {
-    final newFavStatus = await _tokenStorage.toggleFavoriteRestaurant(widget.restaurant.id);
-    if (mounted) {
-      setState(() => _isFavorite = newFavStatus);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(newFavStatus
-              ? '¡${widget.restaurant.name} añadido a tus favoritos! ❤️'
-              : 'Removido de tus favoritos'),
-          duration: const Duration(seconds: 2),
-        ),
-      );
+    if (_changing) return;
+    setState(() => _changing = true);
+    try {
+      await _apiService.favorite(widget.restaurant.id, !_isFavorite);
+      if (mounted) setState(() => _isFavorite = !_isFavorite);
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('No se guardó el cambio.')));
+    } finally {
+      if (mounted) setState(() => _changing = false);
     }
   }
 
+  double get _mean => _communityReviews.isEmpty ? 0 : _communityReviews.fold<double>(0, (sum,p) => sum+p.rating)/_communityReviews.length;
+
   Future<void> _loadData() async {
     try {
-      final posts = await _apiService.getPosts();
-      final menu = await _apiService.getMenu(widget.restaurant.id);
+      final posts = await _apiService.getPosts(asVisitor: widget.asVisitor);
+      final menu = await _apiService.getMenu(widget.restaurant.id, asVisitor: widget.asVisitor);
 
-      final matching = posts.where((p) => p.restaurantName.toLowerCase() == widget.restaurant.name.toLowerCase() || p.restaurantId == widget.restaurant.id).toList();
+      final matching = posts.where((p) => p.restaurantId == widget.restaurant.id && p.status == 'publicada' && p.isPublic).toList();
+      final offers = await _apiService.promotions(widget.restaurant.id);
+      final extra=(await _apiService.dio.get('/restaurants/${widget.restaurant.id}/details',options:ApiService.authRequestOptions())).data as Map;
+      if(!mounted)return;
+      _details=extra;
+      if(!_visited){_visited=true;_visit();}
 
       if (!mounted) return;
       setState(() {
         _communityReviews = matching;
-        _officialPosts = [];
+        _officialPosts = offers;
+        _failed = false;
         _menuItems = menu;
         _loadingPosts = false;
       });
     } catch (_) {
       if (!mounted) return;
-      setState(() => _loadingPosts = false);
+      setState(() { _loadingPosts = false; _failed = true; });
     }
   }
 
@@ -164,13 +184,7 @@ class _RestaurantDetailScreenState extends State<RestaurantDetailScreen> with Si
                       if (!formKey.currentState!.validate()) return;
                       setDlgState(() => isSaving = true);
                       try {
-                        await _apiService.createPQRS({
-                          'clienteId': user.id,
-                          'tipo': 'queja',
-                          'asunto': 'Reporte de Restaurante: ${widget.restaurant.name}',
-                          'descripcion': 'Motivo: $selectedMotivo. Detalle: ${descCtrl.text.trim()}',
-                          'estado': 'recibida',
-                        });
+                        await _apiService.report('restaurante', widget.restaurant.id, selectedMotivo, descCtrl.text.trim());
 
                         if (!mounted) return;
                         Navigator.pop(dialogCtx);
@@ -190,7 +204,7 @@ class _RestaurantDetailScreenState extends State<RestaurantDetailScreen> with Si
                     },
               child: isSaving
                   ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                  : const Text('Enviar Reporte 🚩', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                  : const Text('Enviar Reporte', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
             ),
           ],
         ),
@@ -208,6 +222,7 @@ class _RestaurantDetailScreenState extends State<RestaurantDetailScreen> with Si
       body: NestedScrollView(
         headerSliverBuilder: (context, innerBoxIsScrolled) => [
           SliverAppBar(
+            leading: const Center(child: CircleAvatar(backgroundColor: Colors.black87, child: BackButton(color: Colors.white))),
             expandedHeight: 240,
             pinned: true,
             flexibleSpace: FlexibleSpaceBar(
@@ -215,7 +230,7 @@ class _RestaurantDetailScreenState extends State<RestaurantDetailScreen> with Si
               background: Stack(
                 fit: StackFit.expand,
                 children: [
-                  CachedNetworkImage(
+                  if (r.imageUrl.isNotEmpty) CachedNetworkImage(
                     imageUrl: r.imageUrl,
                     fit: BoxFit.cover,
                     placeholder: (_, __) => Container(color: AppColors.divider),
@@ -234,16 +249,16 @@ class _RestaurantDetailScreenState extends State<RestaurantDetailScreen> with Si
               ),
             ),
             actions: [
-              IconButton(
+              if (!widget.asVisitor) IconButton(
                 icon: Icon(
                   _isFavorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
                   color: _isFavorite ? AppColors.primary : Colors.white,
                 ),
-                onPressed: _toggleFavorite,
+                onPressed: _changing ? null : _toggleFavorite,
               ),
-              IconButton(
+              if (!widget.asVisitor) IconButton(
                 icon: const Icon(Icons.flag_rounded, color: Colors.white),
-                tooltip: 'Reportar Restaurante 🚩',
+                tooltip: 'Reportar Restaurante',
                 onPressed: _showReportRestaurantModal,
               ),
             ],
@@ -269,7 +284,7 @@ class _RestaurantDetailScreenState extends State<RestaurantDetailScreen> with Si
                       ),
                       const Spacer(),
                       RatingBarIndicator(
-                        rating: r.ratingAverage,
+                        rating: _loadingPosts ? r.ratingAverage : _mean,
                         itemBuilder: (context, index) => const Icon(
                           Icons.star_rounded,
                           color: AppColors.accent,
@@ -278,7 +293,7 @@ class _RestaurantDetailScreenState extends State<RestaurantDetailScreen> with Si
                         itemSize: 20.0,
                       ),
                       const SizedBox(width: 6),
-                      Text('${r.ratingAverage.toStringAsFixed(1)} (${r.reviewsCount})', style: AppTextStyles.caption.copyWith(color: textColor)),
+                      Text(_loadingPosts ? 'Cargando…' : '${_mean.toStringAsFixed(1)} (${_communityReviews.length})', style: AppTextStyles.caption.copyWith(color: textColor)),
                     ],
                   ),
                   const SizedBox(height: 12),
@@ -293,9 +308,15 @@ class _RestaurantDetailScreenState extends State<RestaurantDetailScreen> with Si
                       Expanded(child: Text(r.address, style: AppTextStyles.subtle.copyWith(color: textColor.withValues(alpha: 0.7)))),
                     ],
                   ),
-                  const SizedBox(height: 16),
+                if(_details.isNotEmpty) ExpansionTile(title:const Text('Horarios y galería'),children:[
+                  for(final h in _details['hours'])ListTile(title:Text('${h["dia"]} · ${h["cerrado"]==true||h["cerrado"]==1?"Cerrado":"${h["hora_apertura"]} – ${h["hora_cierre"]}"}')),
+                  Wrap(children:[for(final img in _details['gallery'])Image.network(img['url'],width:120,height:100,fit:BoxFit.cover,errorBuilder:(_,__,___)=>const Icon(Icons.broken_image_outlined))]),
+                  if((_details['hours'] as List).isEmpty&&(_details['gallery'] as List).isEmpty)const Text('Sin horarios ni fotos adicionales')
+                ]),
 
                   TabBar(
+                  isScrollable: true,
+                  tabAlignment: TabAlignment.start,
                     controller: _tabController,
                     labelColor: AppColors.primary,
                     unselectedLabelColor: textColor.withValues(alpha: 0.6),
@@ -311,7 +332,7 @@ class _RestaurantDetailScreenState extends State<RestaurantDetailScreen> with Si
             ),
           ),
         ],
-        body: TabBarView(
+        body: _failed ? Center(child: TextButton(onPressed: _loadData, child: const Text('No se pudo cargar el detalle. Reintentar'))) : TabBarView(
           controller: _tabController,
           children: [
             _menuItems.isEmpty
@@ -321,7 +342,7 @@ class _RestaurantDetailScreenState extends State<RestaurantDetailScreen> with Si
                       children: [
                         const Icon(Icons.restaurant_menu_rounded, size: 54, color: AppColors.secondary),
                         const SizedBox(height: 12),
-                        Text('Menú digital disponible', style: AppTextStyles.title.copyWith(color: textColor)),
+                        Text('Todavía no hay platos disponibles', style: AppTextStyles.title.copyWith(color: textColor)),
                       ],
                     ),
                   )
@@ -343,10 +364,9 @@ class _RestaurantDetailScreenState extends State<RestaurantDetailScreen> with Si
                           children: [
                             ClipRRect(
                               borderRadius: BorderRadius.circular(12),
-                              child: CachedNetworkImage(
-                                imageUrl: (item.imageUrl != null && item.imageUrl!.isNotEmpty)
-                                    ? item.imageUrl!
-                                    : 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=400&q=80',
+                              child: (item.imageUrl??'').isEmpty ? const SizedBox(width:80,height:80,child:Icon(Icons.restaurant)) : CachedNetworkImage(
+                                errorWidget: (_,__,___)=>const Icon(Icons.restaurant),
+                                imageUrl: item.imageUrl!,
                                 width: 80,
                                 height: 80,
                                 fit: BoxFit.cover,
@@ -397,7 +417,11 @@ class _RestaurantDetailScreenState extends State<RestaurantDetailScreen> with Si
                         itemCount: _communityReviews.length,
                         itemBuilder: (context, i) => Padding(
                           padding: const EdgeInsets.only(bottom: 12),
-                          child: PostCard(post: _communityReviews[i], onDeleted: _loadData),
+                          child:Column(children:[
+                            PostCard(post:_communityReviews[i],onDeleted:_loadData,asVisitor:widget.asVisitor),
+                            for(final reply in _details['replies']??[]) if(reply['publicacion_id']==_communityReviews[i].id)
+                              ListTile(leading:const Icon(Icons.store),title:const Text('Respuesta del local'),subtitle:Text(reply['respuesta']))
+                          ]),
                         ),
                       ),
 
@@ -410,13 +434,16 @@ class _RestaurantDetailScreenState extends State<RestaurantDetailScreen> with Si
                         itemCount: _officialPosts.length,
                         itemBuilder: (context, i) => Padding(
                           padding: const EdgeInsets.only(bottom: 12),
-                          child: PostCard(post: _officialPosts[i], onDeleted: _loadData),
+                          child: Card(child: ListTile(
+                            title: Text(_officialPosts[i]['titulo'].toString()),
+                            subtitle:Text("${_officialPosts[i]['descripcion']??''}\n${_officialPosts[i]['evento']==true || _officialPosts[i]['evento']==1?'Evento':'Descuento ${_officialPosts[i]['valor_descuento']}${_officialPosts[i]['tipo_descuento']=='porcentaje'?'%':' COP'}'} · Hasta ${_officialPosts[i]['fecha_fin']}"),
+                          )),
                         ),
                       ),
           ],
         ),
       ),
-      bottomNavigationBar: SafeArea(
+      bottomNavigationBar: widget.asVisitor ? null : SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: ElevatedButton.icon(

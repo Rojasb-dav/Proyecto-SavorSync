@@ -1,378 +1,227 @@
+import 'dart:async';
+import 'offer_dialog.dart';
+import '../../core/services/live_sync.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-
-import '../../core/constants/colors.dart';
-import '../../core/constants/text_styles.dart';
+import 'package:image_picker/image_picker.dart';
+import '../../services/cloudinary_service.dart';
 import '../../core/services/api_service.dart';
-import '../../models/post_model.dart';
+import '../../models/restaurant_model.dart';
 import '../../providers/auth_provider.dart';
 
 class RestaurantProfileScreen extends StatefulWidget {
   const RestaurantProfileScreen({super.key});
-
   @override
-  State<RestaurantProfileScreen> createState() => _RestaurantProfileScreenState();
+  State<RestaurantProfileScreen> createState()=>_OperationState();
 }
 
-class _RestaurantProfileScreenState extends State<RestaurantProfileScreen> with SingleTickerProviderStateMixin {
-  final ApiService _apiService = ApiService();
-  late TabController _tabController;
-  List<PostModel> _promotions = [];
-  bool _loading = true;
+class _OperationState extends State<RestaurantProfileScreen> with LiveView<RestaurantProfileScreen> {
+  @override
+  Future<void> reloadLive() async { await refresh(); }
+
+  final api=ApiService();
+  List<RestaurantModel> owned=[];
+  String? id;
+  Map? data;
+  bool busy=false,failed=false;
+  bool pendingRefresh=false;
+  String get path=>'/business/$id';
 
   @override
-  void initState() {
-    super.initState();
-    _tabController = TabController(length: 2, vsync: this);
-    _loadPromotions();
-  }
-
-  @override
-  void dispose() {
-    _tabController.dispose();
-    super.dispose();
-  }
-
-  Future<void> _loadPromotions() async {
-    final user = context.read<AuthProvider>().user;
-    if (user == null) return;
-
-    setState(() => _loading = true);
-    try {
-      final posts = await _apiService.getUserPosts(user.id);
-      setState(() {
-        _promotions = posts;
-        _loading = false;
-      });
-    } catch (_) {
-      setState(() => _loading = false);
+  void initState(){super.initState();refresh();}
+  Future<void> refresh([Future<dynamic> Function()? action])async{
+    if(busy){if(action==null)pendingRefresh=true;return;}
+    final owner=context.read<AuthProvider>().user?.id;
+    setState(()=>busy=true);
+    try{
+      await action?.call();
+      final restaurants=(await api.getRestaurants()).where((r)=>r.ownerId==owner).toList();
+      if(!restaurants.any((r)=>r.id==id))id=restaurants.firstOrNull?.id;
+      final result=id==null?null:(await api.dio.get(path)).data as Map;
+      if(mounted)setState((){owned=restaurants;data=result;failed=false;});
+    }catch(_){if(mounted)setState(()=>failed=true);}
+    finally{
+      if(mounted){
+        setState(()=>busy=false);
+        if(pendingRefresh){pendingRefresh=false;await refresh();}
+      }
     }
   }
 
-  Future<void> _showCreatePromotionDialog() async {
-    final formKey = GlobalKey<FormState>();
-    final titleCtrl = TextEditingController();
-    final contentCtrl = TextEditingController();
-    final imageCtrl = TextEditingController();
-    double rating = 5.0;
-    bool isSaving = false;
+  Future<Map<String,String>?> form(String title,Map<String,String> fields)async{
+    final values=<String,String>{};
+    return showDialog<Map<String,String>>(context:context,builder:(ctx)=>AlertDialog(
+      title:Text(title),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+        for(final f in fields.entries)TextFormField(decoration:InputDecoration(labelText:f.value),onChanged:(v)=>values[f.key]=v.trim())
+      ])),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Cancelar')),
+        FilledButton(onPressed:()=>Navigator.pop(ctx,values),child:const Text('Guardar'))]));
+  }
 
-    final user = context.read<AuthProvider>().user;
-    if (user == null) return;
+  Future<void> offer(bool event) async {
+    final target='$path/offers';
+    final created=await showDialog<bool>(context:context,barrierDismissible:false,
+      builder:(_)=>OfferDialog(event:event,save:(body) async {
+        await api.dio.post(target,data:body);
+      }));
+    if(created==true && mounted) await refresh();
+  }
 
-    showDialog(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (dialogCtx, setDlgState) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          title: Row(
-            children: [
-              const Icon(Icons.local_offer_rounded, color: AppColors.primary, size: 26),
-              const SizedBox(width: 10),
-              Text('Crear Promoción u Oferta', style: AppTextStyles.title),
-            ],
-          ),
-          content: SizedBox(
-            width: 480,
-            child: Form(
-              key: formKey,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextFormField(
-                    controller: titleCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Título de la Promoción (Ej. 2x1 en Hamburguesas Gourmet)',
-                      hintText: 'Ej. Noche de Cócteles 2x1',
-                    ),
-                    validator: (v) => v!.trim().isEmpty ? 'Ingresa el título' : null,
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: contentCtrl,
-                    maxLines: 3,
-                    decoration: const InputDecoration(
-                      labelText: 'Descripción y Condiciones de la Oferta',
-                      hintText: 'Válido de Lunes a Jueves. Aplica para consumo en el local.',
-                    ),
-                    validator: (v) => v!.trim().isEmpty ? 'Ingresa la descripción' : null,
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: imageCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'URL de Imagen de Portada (Opcional)',
-                      hintText: 'https://images.unsplash.com/...',
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(dialogCtx), child: const Text('Cancelar')),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
-              onPressed: isSaving
-                  ? null
-                  : () async {
-                      if (!formKey.currentState!.validate()) return;
-                      setDlgState(() => isSaving = true);
-                      try {
-                        final img = imageCtrl.text.trim().isNotEmpty
-                            ? imageCtrl.text.trim()
-                            : 'https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=800&q=80';
+  Future<void> changeOffer(Map row,String action) async {
+    if(busy)return;
+    final target='$path/offers/${row["id"]}';
+    final params={'revision':row['revision']??'legacy'};
+    if(action=='archive'){
+      final ok=await showDialog<bool>(context:context,builder:(d)=>AlertDialog(
+        title:const Text('¿Eliminar la promoción?'),
+        content:Text('«${row["titulo"]}» se retirará del listado. No podrás reactivarla.'),
+        actions:[
+          TextButton(onPressed:()=>Navigator.pop(d,false),child:const Text('Cancelar')),
+          FilledButton(onPressed:()=>Navigator.pop(d,true),child:const Text('Eliminar')),
+        ]));
+      if(ok!=true||!mounted)return;
+    }
+    if(busy) {await refresh();return;}
+    await refresh(()async{
+      try{
+        if(action=='reactivate'){
+          await api.dio.put('$target/reactivate',queryParameters:params);
+        }else if(action=='archive'){
+          await api.dio.delete('$target/archive',queryParameters:params);
+        }else{
+          await api.dio.delete(target);
+        }
+      }catch(error){
+        if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(offerError(error))));
+      }
+    });
+  }
 
-                        await _apiService.createPost({
-                          'restaurantName': titleCtrl.text.trim(),
-                          'restaurantAddress': 'Establecimiento Oficial',
-                          'content': contentCtrl.text.trim(),
-                          'rating': rating,
-                          'imageUrl': img,
-                          'userId': user.id,
-                        });
-
-                        if (!mounted) return;
-                        Navigator.pop(dialogCtx);
-                        _loadPromotions();
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('¡Promoción publicada en vivo!'), backgroundColor: Colors.green),
-                        );
-                      } catch (e) {
-                        setDlgState(() => isSaving = false);
-                        if (!mounted) return;
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text('Error al crear promoción: $e')),
-                        );
-                      }
-                    },
-              child: isSaving
-                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                  : const Text('Publicar Oferta', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-            ),
-          ],
-        ),
-      ),
-    );
+  Future<void> schedule(bool special)async{
+    final v=await form(special?'Horario especial':'Horario semanal',{
+      if(special)'date':'Fecha AAAA-MM-DD' else 'day':'Día 0 domingo a 6 sábado',
+      'opens':'Abre HH:mm','closes':'Cierra HH:mm','closed':'Escribe sí si no abre'});
+    if(v==null||!mounted)return;
+    refresh(()=>api.dio.put('$path/hours',data:{...v,'day':int.tryParse(v['day']??''),
+      'closed':['si','sí'].contains(v['closed']?.toLowerCase()),for(final k in ['opens','closes']) k:v[k]?.isNotEmpty==true?'${v[k]}:00':null}));
   }
 
   @override
-  Widget build(BuildContext context) {
-    final user = context.watch<AuthProvider>().user;
-
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Perfil Institucional del Restaurante'),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 16),
-            child: ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
-              onPressed: _showCreatePromotionDialog,
-              icon: const Icon(Icons.add_rounded, color: Colors.white, size: 20),
-              label: const Text('+ Crear Promoción / Novedad', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-            ),
-          ),
-        ],
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Cabecera Institucional del Restaurante
-            Container(
-              padding: const EdgeInsets.all(24),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: AppColors.divider),
-                boxShadow: [
-                  BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 10, offset: const Offset(0, 4)),
-                ],
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 72,
-                    height: 72,
-                    decoration: BoxDecoration(
-                      color: AppColors.primary.withValues(alpha: 0.1),
-                      shape: BoxShape.circle,
-                      border: Border.all(color: AppColors.primary, width: 2),
-                    ),
-                    child: const Icon(Icons.storefront_rounded, color: AppColors.primary, size: 38),
-                  ),
-                  const SizedBox(width: 20),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Text(user?.fullName ?? 'Mi Restaurante', style: AppTextStyles.headline.copyWith(fontSize: 22)),
-                            const SizedBox(width: 10),
-                            const Chip(
-                              label: Text('APROBADO & ACTIVO 🟢', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11)),
-                              backgroundColor: Colors.green,
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        Text('@${user?.username ?? 'restaurante'} • ${user?.email ?? ''}', style: AppTextStyles.caption),
-                        const SizedBox(height: 8),
-                        Text(
-                          user?.bio ?? 'Establecimiento gastronómico verificado en Bogotá SavorSync.',
-                          style: AppTextStyles.body.copyWith(color: AppColors.textSecondary),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 24),
-
-            // Pestañas
-            TabBar(
-              controller: _tabController,
-              labelColor: AppColors.primary,
-              unselectedLabelColor: AppColors.textSecondary,
-              indicatorColor: AppColors.primary,
-              indicatorWeight: 3,
-              tabs: const [
-                Tab(icon: Icon(Icons.campaign_rounded), text: 'Novedades y Promociones Activas'),
-                Tab(icon: Icon(Icons.info_outline_rounded), text: 'Información del Local'),
-              ],
-            ),
-            const SizedBox(height: 20),
-
-            SizedBox(
-              height: 500,
-              child: TabBarView(
-                controller: _tabController,
-                children: [
-                  // Tab 1: Promociones Activas
-                  _loading
-                      ? const Center(child: CircularProgressIndicator(color: AppColors.primary))
-                      : _promotions.isEmpty
-                          ? Center(
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  const Icon(Icons.local_offer_outlined, size: 60, color: AppColors.textSecondary),
-                                  const SizedBox(height: 12),
-                                  Text('Aún no has publicado promociones u ofertas', style: AppTextStyles.title),
-                                  const SizedBox(height: 6),
-                                  Text('Crea tu primera oferta especial usando el botón superior "+ Crear Promoción"', style: AppTextStyles.subtle),
-                                ],
-                              ),
-                            )
-                          : ListView.separated(
-                              itemCount: _promotions.length,
-                              separatorBuilder: (_, __) => const SizedBox(height: 16),
-                              itemBuilder: (ctx, index) {
-                                final promo = _promotions[index];
-                                return Container(
-                                  padding: const EdgeInsets.all(16),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white,
-                                    borderRadius: BorderRadius.circular(16),
-                                    border: Border.all(color: AppColors.divider),
-                                  ),
-                                  child: Row(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      ClipRRect(
-                                        borderRadius: BorderRadius.circular(12),
-                                        child: Image.network(
-                                          promo.imageUrl,
-                                          width: 100,
-                                          height: 100,
-                                          fit: BoxFit.cover,
-                                          errorBuilder: (_, __, ___) => Container(
-                                            width: 100,
-                                            height: 100,
-                                            color: AppColors.background,
-                                            child: const Icon(Icons.broken_image),
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 16),
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment: CrossAxisAlignment.start,
-                                          children: [
-                                            Text(promo.restaurantName, style: AppTextStyles.title.copyWith(fontSize: 16)),
-                                            const SizedBox(height: 4),
-                                            Text(promo.content, style: AppTextStyles.body),
-                                            const SizedBox(height: 8),
-                                            Row(
-                                              children: [
-                                                const Icon(Icons.calendar_today_rounded, size: 14, color: AppColors.primary),
-                                                const SizedBox(width: 4),
-                                                Text('Publicado el ${promo.createdAt.day}/${promo.createdAt.month}/${promo.createdAt.year}',
-                                                    style: AppTextStyles.caption),
-                                              ],
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                      IconButton(
-                                        icon: const Icon(Icons.delete_outline_rounded, color: AppColors.error),
-                                        tooltip: 'Eliminar Promoción',
-                                        onPressed: () async {
-                                          await _apiService.deletePost(promo.id);
-                                          _loadPromotions();
-                                        },
-                                      ),
-                                    ],
-                                  ),
-                                );
-                              },
-                            ),
-
-                  // Tab 2: Información del Local
-                  Container(
-                    padding: const EdgeInsets.all(20),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: AppColors.divider),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('Detalles del Establecimiento', style: AppTextStyles.title),
-                        const SizedBox(height: 16),
-                        _infoTile(Icons.storefront_rounded, 'Nombre Oficial', user?.fullName ?? 'Restaurante SavorSync'),
-                        _infoTile(Icons.alternate_email_rounded, 'Identificador', '@${user?.username ?? 'restaurante'}'),
-                        _infoTile(Icons.email_outlined, 'Correo Oficial', user?.email ?? 'contacto@restaurante.com'),
-                        _infoTile(Icons.verified_user_outlined, 'Rol en Plataforma', 'Administrador de Restaurante 🏪'),
-                        _infoTile(Icons.security_rounded, 'Nivel de Cuenta', 'Propietario Verificado (1:N Admin IDs)'),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
+  Widget build(BuildContext context){
+    final user=context.watch<AuthProvider>().user;
+    return Scaffold(appBar:AppBar(title:const Text('Operación del establecimiento'),actions:[IconButton(onPressed:()=>refresh(),icon:const Icon(Icons.refresh))]),
+      body:ListView(padding:const EdgeInsets.all(20),children:[
+        Text('Cuenta administradora · @${user?.username}'),
+      // Keep ListView positions stable during socket refreshes.
+      if(busy)const LinearProgressIndicator() else const SizedBox(height:4),
+      if(failed)const Text('No se pudo completar la operación. Comprueba los datos y actualiza.') else const SizedBox.shrink(),
+      if(!busy&&!failed&&owned.isEmpty)const Text('Registra un restaurante en Mi Local.') else const SizedBox.shrink(),
+        if(owned.isNotEmpty) DropdownButton<String>(value:id,isExpanded:true,items:[
+          for(final r in owned) DropdownMenuItem(value:r.id,child:Text('${r.name} · ${r.status}'))
+        ],onChanged:busy?null:(v){setState((){id=v;data=null;});refresh();}),
+        if(data!=null) AbsorbPointer(key:ValueKey(id),absorbing:busy,child:Column(children:[
+          ExpansionTile(title:const Text('Promociones y eventos'),children:[
+            Wrap(children:[for(final event in [false,true])TextButton(onPressed:()=>offer(event),child:Text(event?'Crear evento':'Crear promoción'))]),
+            for(final o in data!['offers']) _OfferRow(
+              key:ValueKey(o['id']), row:o,
+              change:(action)=>changeOffer(o,action),expired:()=>refresh()),
+          ]),
+          ExpansionTile(title:const Text('Horarios y excepciones'),children:[
+            Wrap(children:[for(final special in [false,true])TextButton(onPressed:()=>schedule(special),child:Text(special?'Por fecha':'Por día de la semana'))]),
+            for(final h in data!['hours'])ListTile(title:Text(h['dia']),subtitle:Text(h['hora_apertura']==null?'Cerrado':'${h["hora_apertura"]} – ${h["hora_cierre"]}'))
+          ]),
+          ExpansionTile(title:const Text('Galería'),children:[
+            TextButton(onPressed:()async{
+              final file=await ImagePicker().pickImage(source:ImageSource.gallery,imageQuality:82);
+              if(file!=null&&mounted)refresh(()async=>api.dio.post('$path/gallery',data:{'url':await CloudinaryService.uploadImageXFile(file)}));
+            },child:const Text('Añadir foto')),
+            for(final g in data!['gallery'])ListTile(leading:Image.network(g['url'],width:80,errorBuilder:(_,__,___)=>const Icon(Icons.broken_image)),
+              trailing:IconButton(icon:const Icon(Icons.remove_circle_outline),tooltip:'Desvincular',onPressed:()=>refresh(()=>api.dio.delete('$path/gallery/${g["id"]}'))))
+          ]),
+          ExpansionTile(title:const Text('Reseñas públicas'),children:[
+            for(final p in data!['reviews'])ListTile(title:Text('${p["calificacion"]} de 5 · ${p["contenido"]}'),
+              subtitle:Text([for(final r in data!['replies'])if(r['publicacion_id']==p['id'])r['respuesta']].join()),
+              trailing:IconButton(icon:const Icon(Icons.reply),tooltip:'Responder públicamente',onPressed:()async{
+                final v=await form('Respuesta pública',{'text':'Respuesta de hasta 500 caracteres'});
+                if(v!=null&&mounted) refresh(()=>api.dio.put('$path/reviews/${p["id"]}',data:v));
+              }))
+          ]),
+          ExpansionTile(title:const Text('Calendario · ocupación por horario'),children:[
+            for(final c in data!['calendar'])ListTile(title:Text('${c["dia"]} · ${c["hora"]} · ${c["estado"]}'),
+              subtitle:Text('${c["reservas"]} reservas · ${c["personas"]} personas'))
+          ]),
+          ExpansionTile(title:const Text('Historial de carta'),children:[
+            for(final m in data!['menu'])ListTile(title:Text('${m["operacion"]} · ${m["nombre"]} · ${m["precio"]} COP'),
+              subtitle:Text('${m["fecha"]} · ${m["categoria"]} · ${m["disponible"]==true||m["disponible"]==1?"disponible":"no disponible"}'))
+          ])
+        ]))
+      ]));
   }
+}
 
-  Widget _infoTile(IconData icon, String title, String value) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Row(
-        children: [
-          Icon(icon, color: AppColors.primary, size: 20),
-          const SizedBox(width: 12),
-          Text('$title: ', style: AppTextStyles.caption.copyWith(fontWeight: FontWeight.bold, fontSize: 13)),
-          Expanded(child: Text(value, style: AppTextStyles.body.copyWith(fontSize: 13), overflow: TextOverflow.ellipsis)),
+class _OfferRow extends StatefulWidget {
+  const _OfferRow({super.key,required this.row,required this.change,required this.expired});
+  final Map row;
+  final ValueChanged<String> change;
+  final VoidCallback expired;
+  @override
+  State<_OfferRow> createState()=>_OfferRowState();
+}
+
+class _OfferRowState extends State<_OfferRow>{
+  Timer? ticker;
+  final elapsed=Stopwatch();
+  int? window;
+  bool flag(dynamic v)=>v==true||v==1;
+  @override
+  void initState(){super.initState();reset();}
+  @override
+  void didUpdateWidget(_OfferRow old){
+    super.didUpdateWidget(old);
+    if(widget.row!=old.row)reset();
+  }
+  void reset(){
+    ticker?.cancel();
+    window=(widget.row['remainingMs'] as num?)?.toInt();
+    elapsed..reset()..start();
+    if(window!=null){
+      ticker=Timer.periodic(const Duration(seconds:1),(timer){
+        if(elapsed.elapsedMilliseconds>=window!){
+          timer.cancel();
+          widget.expired();
+        }
+        if(mounted)setState((){});
+      });
+    }
+  }
+  @override
+  void dispose(){ticker?.cancel();super.dispose();}
+  String durationLabel(int millis){
+    final d=Duration(seconds:(millis/1000).ceil());
+    String two(int n)=>n.toString().padLeft(2,'0');
+    return '${two(d.inHours)}:${two(d.inMinutes%60)}:${two(d.inSeconds%60)}';
+  }
+  @override
+  Widget build(BuildContext context){
+    final row=widget.row;
+    final active=flag(row['activa']);
+    final left=window==null?null:window!-elapsed.elapsedMilliseconds;
+    if(left!=null&&left<=0)return const SizedBox.shrink();
+    String date(String key)=>offerDate(DateTime.parse(row[key].toString()));
+    return ListTile(
+      title:Text(row['titulo']),
+      subtitle:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Text('${date("fecha_inicio")} – ${date("fecha_fin")}'),
+        if(active)
+          TextButton(onPressed:()=>widget.change('stop'),child:const Text('Desactivar'))
+        else if(flag(row['evento']))const Text('Evento inactivo')
+        else ...[
+          Text(left==null?'Inactiva · sin fecha de baja':'Inactiva · retiro en ${durationLabel(left)}'),
+          Wrap(children:[
+            if(left!=null&&flag(row['eligible']))
+              TextButton(onPressed:()=>widget.change('reactivate'),child:const Text('Reactivar')),
+            TextButton(onPressed:()=>widget.change('archive'),child:const Text('Eliminar')),
+          ]),
         ],
-      ),
-    );
+      ]));
   }
 }

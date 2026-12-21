@@ -1,5 +1,50 @@
 # Configuración de infraestructura
 
+## DEMO-06.1 · copia local V9
+
+El laboratorio usa `savorsync-demo03-qa-82a0c1b7` con red Docker `none`. El backend `savorsync-demo061-api` comparte únicamente esa red de loopback, perfil test, clave JWT efímera, correo deshabilitado y sin acceso a proveedores. El arranque valida con Hibernate y Flyway las bases sintéticas `foodies_demo061_clean_u` y `foodies_demo061_upgrade`. La API usa la segunda. El puente de prueba `backend/backend/build/accept-v7/relay9.cjs` admite `8080` para API y `web` para el cliente en 8081. Es material auxiliar de laboratorio. No distribuir el directorio build ni los recursos de automatización. Al reiniciar deberá iniciarse sesión nuevamente.
+
+Se verificó la restauración en copia del respaldo interno `/var/lib/mysql-files/demo061-before9.sql` con SHA-256 `aabb32289646c852b7c9f400ad04264ce800b60d023d45134b38bd328ddf34c2`. No extraer el respaldo ni versionarlo. V9 añade a promociones dos fechas UTC anulables de precisión microsegundo e índice por actividad, retiro y baja. No usa updated_at como sustituto de desactivada_at. No toca eventos ni retira inactivas antiguas automáticamente. Una tarea condicional cada minuto registra el retiro a partir de las 24 h. La consulta excluye vencidas aunque la tarea esté retrasada. No existe FK de otras tablas hacia la promoción ni medio asociado en este modelo. Se conserva la fila para trazabilidad.
+
+El historial V8 original queda separado de esta copia. No arrancar el contenedor anterior con las clases actuales, pues el directorio de ejecución compilado es compartido y el lanzador migra al iniciar. Para regresar a V8, detener exclusivamente el puente y la API de esta iteración, restaurar un entorno de ejecución de V8 con sus clases y solo V1–V8, comprobar hashes y apuntar a una copia separada validada. Si falla el DDL, aislar esa copia y restituir otra nueva desde el respaldo confirmado. No ejecutar repair, clean ni retroceder el historial. La autorización de V9 solo cubre laboratorios sintéticos. Nunca aplicar este paquete a un destino externo.
+
+## DEMO-06 local · sin autorización de proveedores
+
+La API de aceptación es exclusiva de loopback, con perfil test. Se reserva foodies_demo05_local para V7 y se usa foodies_demo06_upgrade para la copia V8. El servidor comparte únicamente el espacio de red aislado del laboratorio. El puente local permite WebSocket en 127.0.0.1:8080 desde el origen exacto de la Web (127.0.0.1:8081). No trasladar esta excepción HTTP a una red pública. Flutter utiliza API_BASE_URL, ALLOW_LOCAL_HTTP y LOCAL_DEMO. En la compilación de ensayo LOCAL_DEMO=true evita descargas de tipografía, teselas y geocodificación del editor de establecimiento. No se sustituye la posición de un restaurante por la del centro del mapa.
+
+El propietario debe autorizar cada proveedor por separado. No entregar claves por chat. Usar una consola privada y variables efímeras. Ninguna credencial de proveedor o sesión debe acabar en un URL, un APK, una captura o un registro de solicitudes. Excluir de logs Authorization y Sec-WebSocket-Protocol.
+
+- A. Remitente y buzón de ensayo controlados para Brevo. Probar un mensaje de verificación y otro de recuperación, distinguir aceptación y recepción, comprobar vencimiento y rechazo de reutilización. Los avisos de negocio no comparten el canal OTP.
+- B. Antes de habilitar Cloudinary verificar revocación de la clave expuesta, clave no Root limitada a foodies, política de activos firmados y referencias de históricos. No usar material legal. Probar con JPEG y PNG sintéticos.
+- C y D. Para Android se requieren Firebase Core y Messaging de FlutterFire y configuración Android compatible con co.edu.umb.savorsync. El manifiesto ya declara POST_NOTIFICATIONS. Falta la validación de versiones autorizadas, dependencias, permiso en ejecución, token, renovación, revocación y prueba en ambos estados de la app. Spring sigue siendo la autoridad de sesiones. Para el servidor evaluar HTTP v1 con identidad de servicio restringida y credenciales temporales. No incorporar Firebase Auth.
+- E. UC-09 y UC-13 necesitan avisos de panel. Se propone bandeja persistente y WebSocket para sesión abierta. Si se exige entrega con la pestaña cerrada también se necesita FCM Web, permiso, VAPID, service worker y origen seguro. No retirar esa obligación por inferencia.
+- F. Flutter Map y OpenStreetMap permiten marcadores y distancia sin Google Maps Platform. No se acredita cartografía offline ni se resuelve la equivalencia académica. Requiere validación de ubicación con consentimiento, sin registrar coordenadas privadas.
+
+### V8 de DEMO-06 · autorización exclusiva para esquemas sintéticos
+
+Usar utf8mb4_unicode_ci desde la creación de la base. El primer ensayo limpio con utf8mb4_0900_ai_ci falló antes de V8 con error 1267. No alterar V1–V7. Antes de migrar, respaldar solo el esquema de prueba, comprobar SHA-256 y restaurar con triggers e historial en una base distinta. Validar las siete filas anteriores y ejecutar Flyway en esa copia. Frente a DDL parcial, conservar el intento, restaurar otro esquema y volver a validar. Para volver al entorno anterior, usar su ejecutable V7 con su propia base intacta.
+
+APP_PUSH_KEY requiere 32 bytes aleatorios en Base64 inyectados al proceso y fuera de Git. El backend cifra tokens con AES-GCM, nonce nuevo y contexto de cuenta e instalación. Se conserva una huella HMAC para unicidad. La baja elimina ambos valores. Reinscribir al cambiar de cuenta o de clave. No se ha activado FCM. El trabajador consume únicamente si hay un transporte registrado. No corresponde instalar adaptadores simultáneos para una misma entrega. Se reserva la entrega antes de invocar al proveedor. Un resultado ambiguo queda incierto sin reenvío automático. Máximo tres intentos con esperas de 30 y 120 segundos solo ante rechazo transitorio explícito. Se cancelan pendientes al día para evitar alertas obsoletas. Depurar resultados tras 30 días para diagnóstico local, y vínculos dados de baja y avisos archivados sin entregas tras 31 días. Caducar dispositivos sin renovar a los 60 días o al vencer la sesión. Estos plazos son operativos de la demo y requieren revisión si cambia su finalidad.
+
+Candidatos Android sin instalar, consultados el 17 de diciembre de 2026 en [la matriz oficial de FlutterFire](https://firebase.google.com/support/release-notes/flutter): firebase_core 4.2.1 y firebase_messaging 16.0.4, Dart >=3.2 y <4, Flutter >=3.3. Validar resolución de transitivas, configuración nativa Android y build antes de habilitar. Solicitar permiso de notificaciones, atender alta y renovación, recepción en primer y segundo plano y apertura desde aplicación detenida. Mantener JWT como identidad. Web conserva bandeja y WebSocket mientras esté abierta. Push Web cerrado requeriría consentimiento, service worker y VAPID. No se ha aceptado como equivalente el acceso con Web abierta.
+
+V7 ya permite resolver solicitudes privadas, historial PQRS y bandejas persistentes por destinatario. No permite recordar preferencias entre dispositivos, identificar una instalación, asociar un recurso estructurado a cada aviso ni recuperar entregas pendientes tras una caída. No reutilizar textos, preferencias de Flutter o identificadores de sesión para esos fines.
+
+| Estructura aditiva propuesta | Integridad y uso |
+|---|---|
+| preferencias_aviso | PK UUID. FK opcionales cliente_id y empleado_id con CHECK de titular único. Canal y tipo obligatorios, habilitada y silencio_hasta. Dos índices únicos por titular, canal y tipo. Excluir autenticación, recuperación y alertas obligatorias del silenciamiento. |
+| dispositivos_push | PK UUID, FK cliente_id, identificador aleatorio de instalación, plataforma, token cifrado, versión de clave y huella HMAC única, alta, renovación y baja. Un vínculo activo por instalación. Al salir, invalidar el vínculo autenticado, borrar material de entrega y revalidar al iniciar otra sesión. No utilizar el token como credencial ni enviarlo a otro usuario. |
+| notificaciones_cliente y notificaciones_empleado | Añadir clave de evento, recurso y recurso_id opcionales e índice por titular, leída y fecha. Unicidad por titular y evento. Conservar los avisos antiguos sin inventar asociaciones. Tipos explícitos para publicación, aprobación y moderación. Resolver recursos mediante REST revalidando autorización incluso al abrir un aviso antiguo. |
+| entregas_aviso | FK a un único aviso de cliente o empleado, canal y clave de idempotencia única por evento y destino. Índice por estado y siguiente intento. Registrar intentos, fecha, motivo tipificado y vencimiento sin OTP, tokens, cuerpo del correo ni datos personales. Generar junto con el evento y procesar tras commit. Revalidar preferencias, vigencia, sesión de dispositivo y visibilidad. Ante resultado ambiguo reconciliar antes de reintentar. No borrar una entrega en curso al limpiar la bandeja. |
+
+Para RF08 y RF10, iniciar con canales externos desactivados hasta consentimiento y configuración válidos. Acordar tiempo de conservación de entregas y eliminación de instalaciones inactivas. No copiar datos reales. No promover el esquema del laboratorio.
+
+1. Guardar los hashes V1–V7, inventario, conteos, intercalación, definidores y permisos. Comprobar espacio libre, crear un respaldo sintético y restaurar en un esquema nuevo aislado. Confirmar lectura y equivalencia antes de migrar.
+2. Ejecutar únicamente tras autorización. Ensayar instalación limpia con utf8mb4_unicode_ci y actualización de la copia desde V7. Comprobar claves, CHECK, unicidad en carreras, datos antiguos, Flyway validate, segundo arranque sin pendientes, Hibernate validate y permisos DML.
+3. Probar dos cuentas por dispositivo, expiración, pérdida de permiso, desconexión, rollback, duplicado y reintento. Simular aceptación, rechazo, cuota y token inválido antes de habilitar proveedores reales.
+4. Ante DDL parcial, aislar la copia fallida y volver a la base V7 preservada con su backend compatible. No asumir rollback DDL, reparar historiales ni modificar migraciones anteriores.
+
+
 ## Render y JDBC
 
 Configurar Root Directory en backend/backend, Dockerfile Path en Dockerfile y Docker Build Context Directory en . respecto a ese directorio. Docker ejecuta bootJar con Gradle Wrapper y copia backend.jar de forma inequívoca. Configurar Health Check Path en /actuator/health. HTTP 200 UP indica que el backend puede consultar la base. HTTP 503 DOWN indica que no puede. El resultado no incluye detalles ni depende de Brevo o Cloudinary. Revisar la rama y los despliegues automáticos antes de aprobar cambios. [Secret Files de Render](https://render.com/docs/docker-secrets)
@@ -63,6 +108,19 @@ Render antepone infraestructura de proxy. El servidor ignora encabezados de clie
 | Web y Android de producción | https://proyecto-savorsync.onrender.com/api/v1, con HTTPS. |
 
 Vercel usa root mobile y publica build/web. build-vercel.sh descarga Flutter 3.41.9 y verifica su revisión antes de compilar con Dart 3.11.5 y el lockfile. Definir API_BASE_URL de forma explícita por entorno. El cliente muestra un error de configuración si falta o es inválida. Se conserva el esquema actual de rutas Flutter por hash. No se añade rewrite SPA. Revisar base href, flutter_bootstrap.js, assets, consola, CORS y caché/service worker si reaparece el blanco. No promover una Preview por su sola captura.
+
+### Validación local de DEMO-02
+
+Usar MySQL 8.4 aislado con un esquema nuevo en `utf8mb4` y colación `utf8mb4_unicode_ci`. Usar el perfil `test`, declarar `APP_FLYWAY_ENABLED=true` durante la preparación y fijar `APP_CORS_ALLOWED_ORIGINS=http://127.0.0.1:8081` para el navegador local. Restringir la publicación del backend al loopback. Mantener la base de datos y los proveedores de prueba aislados de servicios externos.
+
+Con el backend local respondiendo en `http://127.0.0.1:8080/actuator/health`, ejecutar estos comandos desde `mobile`. La opción Web usa el motor empaquetado para reproducir la prueba sin CDN.
+
+```powershell
+flutter run -d chrome --no-pub --no-web-resources-cdn --web-hostname=127.0.0.1 --web-port=8081 --dart-define=API_BASE_URL=http://127.0.0.1:8080/api/v1 --dart-define=ALLOW_LOCAL_HTTP=true
+flutter run -d <serial-emulador> --no-pub --dart-define=API_BASE_URL=http://10.0.2.2:8080/api/v1 --dart-define=ALLOW_LOCAL_HTTP=true
+```
+
+Para Android físico de depuración, usar `adb reverse tcp:8080 tcp:8080` y el mismo `API_BASE_URL` local que Web. En ambos clientes, abrir «Explorar como visitante» y verificar publicaciones, restaurantes, menú y comentarios disponibles. Volver al login, entrar con las cuentas sintéticas de cada rol, cerrar y reabrir para comprobar la restauración, y confirmar que una sesión cerrada vuelve al login. Verificar registro, reenvío y recuperación con un receptor SMTP local simulado. La regresión Java captura los mensajes con mocks y las pruebas de Cloudinary usan un proveedor simulado. La entrega real y el almacenamiento externo requieren validación autorizada por separado.
 
 ## Proveedores
 

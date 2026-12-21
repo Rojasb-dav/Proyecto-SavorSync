@@ -44,6 +44,8 @@ public class UserResponse {
     public static UserResponse fromPublic(User u, String viewerId, Boolean following) {
         if (u == null) return null;
         boolean isOwner = u.getId().equals(viewerId);
+        if (!isOwner && u.isPrivateAccount() && !Boolean.TRUE.equals(following))
+            return UserResponse.builder().id(u.getId()).username(u.getUsername()).isFollowing(false).build();
         return buildFromUser(u, isOwner ? u.getEmail() : null, isOwner ? u.getPhone() : null, following);
     }
 

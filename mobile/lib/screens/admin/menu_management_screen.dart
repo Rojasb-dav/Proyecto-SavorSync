@@ -1,3 +1,4 @@
+import '../../core/services/live_sync.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
@@ -17,7 +18,10 @@ class MenuManagementScreen extends StatefulWidget {
   State<MenuManagementScreen> createState() => _MenuManagementScreenState();
 }
 
-class _MenuManagementScreenState extends State<MenuManagementScreen> {
+class _MenuManagementScreenState extends State<MenuManagementScreen> with LiveView<MenuManagementScreen> {
+  @override
+  Future<void> reloadLive() async { await _loadData(); }
+
   RestaurantModel? _restaurant;
   List<MenuItemModel> _menuItems = [];
   bool _loading = true;
@@ -38,18 +42,16 @@ class _MenuManagementScreenState extends State<MenuManagementScreen> {
     _loadData();
   }
 
-  Future<void> _loadData() async {
+  List<RestaurantModel> _owned=[];
+  Future<void> _loadData([String? selected]) async {
     final user = context.read<AuthProvider>().user;
     if (user == null) return;
 
     try {
-      final list = await _apiService.getRestaurants();
-      if (list.isNotEmpty) {
-        // FALLO-21 Fix: Filtrar el restaurante por el propietario autenticado
-        final myRest = list.firstWhere(
-          (r) => r.ownerId == user.id,
-          orElse: () => list.first,
-        );
+      final list = (await _apiService.getRestaurants()).where((r)=>r.ownerId==user.id).toList();
+      _owned=list;
+      if(list.isNotEmpty){
+        final myRest=list.firstWhere((r)=>r.id==(selected??_restaurant?.id),orElse:()=>list.first);
         final menu = await _apiService.getMenu(myRest.id);
         if (mounted) {
           setState(() {
@@ -105,7 +107,8 @@ class _MenuManagementScreenState extends State<MenuManagementScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text('Menú — ${_restaurant!.name}'),
+        title: DropdownButton<String>(value:_restaurant!.id,items:[for(final r in _owned) DropdownMenuItem(value:r.id,child:Text('Menú · ${r.name}'))],
+          onChanged:(v){if(v!=null){_selectedCategory='Todas';_loadData(v);}}),
       ),
       floatingActionButton: FloatingActionButton.extended(
         backgroundColor: AppColors.primary,
@@ -120,7 +123,7 @@ class _MenuManagementScreenState extends State<MenuManagementScreen> {
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             child: Row(
-              children: _categories.map((cat) {
+                children: {..._categories,..._menuItems.map((m)=>m.category)}.map((cat) {
                 final selected = _selectedCategory == cat;
                 return Padding(
                   padding: const EdgeInsets.only(right: 8),
@@ -196,15 +199,13 @@ class _MenuManagementScreenState extends State<MenuManagementScreen> {
                             children: [
                               Switch(
                                 value: item.isAvailable,
-                                activeColor: AppColors.primary,
-                                onChanged: (val) {
-                                  setState(() {
-                                    final idx = _menuItems.indexWhere((m) => m.id == item.id);
-                                    if (idx != -1) {
-                                      _menuItems[idx] = item.copyWith(isAvailable: val);
-                                    }
-                                  });
-                                },
+                                activeThumbColor: AppColors.primary,
+                      onChanged:(val)async{
+                        try{
+                          await _apiService.dio.put('/restaurants/${item.restaurantId}/menu/${item.id}',data:{'isAvailable':val});
+                          if(mounted)await _loadData();
+                        }catch(_){if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('No se actualizó el plato.')));}
+                      },
                               ),
                               PopupMenuButton<String>(
                                 icon: const Icon(Icons.more_vert_rounded),
@@ -242,10 +243,13 @@ class _MenuManagementScreenState extends State<MenuManagementScreen> {
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-            onPressed: () {
-              setState(() => _menuItems.removeWhere((m) => m.id == item.id));
-              Navigator.pop(ctx);
-            },
+              onPressed:()async{
+                try{
+                  await _apiService.dio.delete('/restaurants/${item.restaurantId}/menu/${item.id}');
+                  if(ctx.mounted)Navigator.pop(ctx);
+                  if(mounted)await _loadData();
+                }catch(_){if(ctx.mounted)ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content:Text('No se eliminó el plato.')));}
+              },
             child: const Text('Eliminar', style: TextStyle(color: Colors.white)),
           ),
         ],
@@ -256,7 +260,7 @@ class _MenuManagementScreenState extends State<MenuManagementScreen> {
   void _showAddEditDialog(BuildContext context, {MenuItemModel? item}) {
     final nameCtrl = TextEditingController(text: item?.name ?? '');
     final descCtrl = TextEditingController(text: item?.description ?? '');
-    final priceCtrl = TextEditingController(text: item != null ? item.price.toStringAsFixed(0) : '');
+    final priceCtrl = TextEditingController(text: item?.price.toStringAsFixed(2) ?? '');
     String cat = item?.category ?? 'Platos Fuertes';
     XFile? pickedFile;
     String? existingUrl = item?.imageUrl;
@@ -315,53 +319,38 @@ class _MenuManagementScreenState extends State<MenuManagementScreen> {
                 const SizedBox(height: 12),
                 TextField(controller: priceCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Precio (\$)')),
                 const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
-                  initialValue: cat,
-                  items: _categories.where((c) => c != 'Todas').map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
-                  onChanged: (val) {
-                    if (val != null) setStateModal(() => cat = val);
-                  },
-                  decoration: const InputDecoration(labelText: 'Categoría'),
-                ),
+                TextFormField(initialValue:cat,maxLength:50,decoration:const InputDecoration(labelText:'Categoría'),
+                  onChanged:(v)=>cat=v.trim()),
                 const SizedBox(height: 20),
                 SizedBox(
                   width: double.infinity,
                   child: ElevatedButton(
                     style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
                     onPressed: () async {
-                      if (nameCtrl.text.trim().isEmpty) return;
+                    if (nameCtrl.text.trim().isEmpty||cat.isEmpty) {
+                      ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content:Text('Indica nombre y categoría.')));
+                      return;
+                    }
                       try {
-                        final price = double.tryParse(priceCtrl.text.trim()) ?? 0;
+                      final price=double.tryParse(priceCtrl.text.trim().replaceAll(',','.'));
+                      if(price==null||!price.isFinite||price<0){ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content:Text('Precio inválido')));return;}
                         String? finalUrl = existingUrl;
 
                         if (pickedFile != null) {
                           finalUrl = await CloudinaryService.uploadImageXFile(pickedFile!);
                         }
 
-                        final newItem = MenuItemModel(
-                          id: item?.id ?? 'm_${DateTime.now().millisecondsSinceEpoch}',
-                          restaurantId: _restaurant!.id,
-                          name: nameCtrl.text.trim(),
-                          description: descCtrl.text.trim(),
-                          price: price,
-                          category: cat,
-                          imageUrl: finalUrl,
-                          isAvailable: item?.isAvailable ?? true,
-                        );
-
-                        if (item == null) {
-                          setState(() => _menuItems.add(newItem));
-                        } else {
-                          setState(() {
-                            final idx = _menuItems.indexWhere((m) => m.id == item.id);
-                            if (idx != -1) _menuItems[idx] = newItem;
-                          });
-                        }
+                      final data={'name':nameCtrl.text.trim(),'description':descCtrl.text.trim(),'price':price,
+                        'category':cat,if(finalUrl!=null && finalUrl.isNotEmpty)'imageUrl':finalUrl};
+                      final path='/restaurants/${_restaurant!.id}/menu';
+                      if(item==null){await _apiService.dio.post(path,data:data);}
+                      else{await _apiService.dio.put('$path/${item.id}',data:data);}
+                      if(mounted)await _loadData();
                         if (ctx.mounted) Navigator.pop(ctx);
                       } catch (error) {
                         if (ctx.mounted) {
                           ScaffoldMessenger.of(ctx).showSnackBar(
-                            SnackBar(content: Text('No se guardó el menú: $error')),
+                            const SnackBar(content: Text('No se guardó el plato. Comprueba los datos.')),
                           );
                         }
                       }

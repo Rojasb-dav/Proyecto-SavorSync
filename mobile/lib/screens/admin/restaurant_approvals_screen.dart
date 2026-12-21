@@ -238,7 +238,7 @@ class _RestaurantApprovalsScreenState extends State<RestaurantApprovalsScreen> {
                             OutlinedButton.icon(
                               onPressed: () => _showInspectModal(context, r),
                               icon: const Icon(Icons.search_rounded, size: 16),
-                              label: const Text('Ver Ficha 🔍', style: TextStyle(fontSize: 12)),
+                              label: const Text('Ver Ficha', style: TextStyle(fontSize: 12)),
                             ),
                             const SizedBox(width: 8),
                             if (canDelete) IconButton(

@@ -1,15 +1,13 @@
+import '../../core/services/live_sync.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:curved_navigation_bar/curved_navigation_bar.dart';
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 import 'package:shimmer/shimmer.dart';
 
 import '../../core/constants/colors.dart';
 import '../../core/constants/text_styles.dart';
 import '../../core/services/api_service.dart';
-import '../../core/services/notification_service.dart';
-import '../../models/notification_model.dart';
 import '../../models/post_model.dart';
-import '../../providers/auth_provider.dart';
 import '../../widgets/post_card.dart';
 import '../map/restaurant_map_screen.dart';
 import '../notifications/notification_center_screen.dart';
@@ -19,13 +17,18 @@ import '../search/search_screen.dart';
 import '../settings/settings_screen.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  const HomeScreen({super.key, this.asVisitor = false});
+
+  final bool asVisitor;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen> with LiveView<HomeScreen> {
+  @override
+  Future<void> reloadLive() async { await _loadPosts(); }
+
   int _tab = 0;
   final GlobalKey<CurvedNavigationBarState> _navKey = GlobalKey();
   final List<PostModel> _posts = [];
@@ -38,30 +41,70 @@ class _HomeScreenState extends State<HomeScreen> {
     _loadPosts();
   }
 
-  Future<void> _loadPosts() async {
-    setState(() => _loading = true);
+  int _page=0;
+  Position? _position;
+  Future<void> _nearby() async {
+    try{
+      if(_position!=null){_position=null;}else{
+        if(await Geolocator.checkPermission()==LocationPermission.denied) await Geolocator.requestPermission();
+        _position=await Geolocator.getCurrentPosition(locationSettings:const LocationSettings(timeLimit:Duration(seconds:10)));
+      }
+      if(mounted)await _loadPosts();
+    }catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Ubicación no disponible. Revisa los permisos.')));}
+  }
+  bool _busy = false, _more = false;
+
+  Future<void> _loadPosts({bool append = false}) async {
+    if (_busy) return;
+    _busy = true;
+    if (!append) setState(() => _loading = true);
     try {
-      final posts = await _apiService.getPosts();
+      final posts = await _apiService.getPosts(asVisitor:widget.asVisitor,page:append?_page:0,lat:_position?.latitude,lng:_position?.longitude);
       if (!mounted) return;
       setState(() {
-        _posts
-          ..clear()
-          ..addAll(posts);
+        if (!append) { _posts.clear(); _page=0; }
+        _page++;
+        _more=posts.length==20 && !_apiService.offlineFeed;
+        final known=_posts.map((p)=>p.id).toSet();
+        _posts.addAll(posts.where((p)=>known.add(p.id)));
         _loading = false;
       });
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
       setState(() => _loading = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error al cargar publicaciones: $e')),
+        const SnackBar(content: Text('No se pudieron cargar las publicaciones.')),
       );
+    } finally {
+      _busy=false;
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final feed = _FeedTab(
+      loading:_loading,nearby:_nearby,located:_position!=null,offline:widget.asVisitor && _apiService.offlineFeed,
+      posts: _posts,
+      onRefresh: _loadPosts,
+      more: _more ? ()=>_loadPosts(append:true) : null,
+      asVisitor: widget.asVisitor,
+    );
+    if (widget.asVisitor) {
+      return Scaffold(
+        appBar: _tab == 0 ? AppBar(title: const Text('Explorar como visitante')) : null,
+        body: _tab == 0 ? feed : const SearchScreen(asVisitor: true),
+        bottomNavigationBar: NavigationBar(
+          selectedIndex: _tab,
+          onDestinationSelected: (index) => setState(() => _tab = index),
+          destinations: const [
+            NavigationDestination(icon: Icon(Icons.home_outlined), label: 'Publicaciones'),
+            NavigationDestination(icon: Icon(Icons.search), label: 'Restaurantes'),
+          ],
+        ),
+      );
+    }
     final pages = [
-      _FeedTab(loading: _loading, posts: _posts, onRefresh: _loadPosts),
+      feed,
       const SearchScreen(),
       const _PlaceholderTab(icon: Icons.add_rounded, title: 'Publicar'),
       const RestaurantMapScreen(),
@@ -151,19 +194,35 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
-class _FeedTab extends StatelessWidget {
+class _FeedTab extends StatefulWidget {
   final bool loading;
   final List<PostModel> posts;
   final Future<void> Function() onRefresh;
+  final bool asVisitor;
 
-  const _FeedTab({
+  final VoidCallback? more;
+  final VoidCallback nearby;
+  final bool located,offline;
+  const _FeedTab({required this.nearby,required this.located,required this.offline,
+    required this.more,
     required this.loading,
     required this.posts,
     required this.onRefresh,
+    required this.asVisitor,
   });
 
   @override
+  State<_FeedTab> createState() => _FeedTabState();
+}
+
+class _FeedTabState extends State<_FeedTab> {
+
+  @override
   Widget build(BuildContext context) {
+    final posts = widget.posts;
+    final loading = widget.loading;
+    final asVisitor = widget.asVisitor;
+    final onRefresh = widget.onRefresh;
     return SafeArea(
       child: Column(
         children: [
@@ -181,10 +240,10 @@ class _FeedTab extends StatelessWidget {
                       color: Colors.white, size: 22),
                 ),
                 const SizedBox(width: 10),
-                Text('SavorSync', style: AppTextStyles.headline),
-                const Spacer(),
-                const _NotificationBell(),
-                IconButton(
+              Expanded(child:Text('SavorSync',overflow:TextOverflow.ellipsis, style: AppTextStyles.headline)),
+              IconButton(tooltip:widget.located?'Quitar cercanía':'Priorizar cercanos',onPressed:widget.nearby,icon:Icon(widget.located?Icons.location_on:Icons.location_off_outlined)),
+                if (!asVisitor) const NotificationBell(),
+                if (!asVisitor) IconButton(
                   icon: const Icon(Icons.settings_outlined, size: 24),
                   tooltip: 'Ajustes y Configuración',
                   onPressed: () {
@@ -194,6 +253,7 @@ class _FeedTab extends StatelessWidget {
               ],
             ),
           ),
+          if(widget.offline) const Text('Sin conexión · Copia del feed público'),
           Expanded(
             child: RefreshIndicator(
               color: AppColors.primary,
@@ -201,16 +261,18 @@ class _FeedTab extends StatelessWidget {
               child: loading
                   ? const _FeedSkeleton()
                   : posts.isEmpty
-                      ? const _EmptyFeedState()
+                      ? _EmptyFeedState(asVisitor: asVisitor)
                       : ListView.separated(
                           padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-                          itemCount: posts.length,
+                          itemCount: posts.length + (widget.more==null?0:1),
                           separatorBuilder: (_, __) =>
                               const SizedBox(height: 16),
                           itemBuilder: (context, i) {
+                            if(i==posts.length) return TextButton(onPressed:widget.more, child:const Text('Más publicaciones'));
                             return PostCard(
                               post: posts[i],
                               onDeleted: onRefresh,
+                              asVisitor: asVisitor,
                             );
                           },
                         ),
@@ -218,60 +280,6 @@ class _FeedTab extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-class _NotificationBell extends StatelessWidget {
-  const _NotificationBell();
-
-  @override
-  Widget build(BuildContext context) {
-    final user = context.watch<AuthProvider>().user;
-    if (user == null) {
-      return IconButton(
-        icon: const Icon(Icons.notifications_outlined),
-        onPressed: () {
-          Navigator.push(context, MaterialPageRoute(builder: (_) => const NotificationCenterScreen()));
-        },
-      );
-    }
-
-    return StreamBuilder<List<NotificationModel>>(
-      stream: NotificationService.streamNotifications(user.id),
-      builder: (context, snapshot) {
-        final unreadCount = snapshot.data?.where((n) => !n.read).length ?? 0;
-
-        return Stack(
-          alignment: Alignment.center,
-          children: [
-            IconButton(
-              icon: const Icon(Icons.notifications_outlined, size: 26),
-              onPressed: () {
-                Navigator.push(context, MaterialPageRoute(builder: (_) => const NotificationCenterScreen()));
-              },
-            ),
-            if (unreadCount > 0)
-              Positioned(
-                right: 6,
-                top: 6,
-                child: Container(
-                  padding: const EdgeInsets.all(4),
-                  decoration: const BoxDecoration(
-                    color: Colors.red,
-                    shape: BoxShape.circle,
-                  ),
-                  constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
-                  child: Text(
-                    unreadCount > 9 ? '9+' : '$unreadCount',
-                    style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
-                    textAlign: TextAlign.center,
-                  ),
-                ),
-              ),
-          ],
-        );
-      },
     );
   }
 }
@@ -303,7 +311,9 @@ class _FeedSkeleton extends StatelessWidget {
 }
 
 class _EmptyFeedState extends StatelessWidget {
-  const _EmptyFeedState();
+  const _EmptyFeedState({required this.asVisitor});
+
+  final bool asVisitor;
 
   @override
   Widget build(BuildContext context) {
@@ -318,7 +328,7 @@ class _EmptyFeedState extends StatelessWidget {
               const SizedBox(height: 16),
               Text('Aún no hay publicaciones', style: AppTextStyles.headline),
               const SizedBox(height: 6),
-              Text(
+              if (!asVisitor) Text(
                 '¡Sé el primero en compartir tu experiencia!',
                 style: AppTextStyles.subtle,
               ),

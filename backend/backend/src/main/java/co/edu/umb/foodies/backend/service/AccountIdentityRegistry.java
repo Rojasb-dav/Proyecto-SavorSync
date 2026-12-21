@@ -86,6 +86,19 @@ public class AccountIdentityRegistry {
                 """, String.class, identityType, identityId);
     }
 
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean matchesForUpdate(String identityType, String identityId, String email, String username) {
+        String expectedEmail = normalize(email);
+        String expectedUsername = normalize(username);
+        return !expectedEmail.isBlank() && !expectedUsername.isBlank() && jdbc.query("""
+                SELECT email_normalized, username_normalized FROM account_identity_registry
+                WHERE identity_type = ? AND identity_id = ?
+                FOR UPDATE
+                """, (result, rowNumber) -> expectedEmail.equals(result.getString(1))
+                        && expectedUsername.equals(result.getString(2)), identityType, identityId)
+                .stream().findFirst().orElse(false);
+    }
+
     @Transactional
     public void requestRestaurantAdmin(String identityId) {
         lockForChallenge("client", identityId);

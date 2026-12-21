@@ -19,6 +19,7 @@ import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
+import java.net.URI;
 import java.util.Arrays;
 import java.util.List;
 
@@ -42,10 +43,14 @@ public class SecurityConfig {
     public CorsConfigurationSource corsConfigurationSource(
             @Value("${app.cors.allowed-origins:http://localhost:8080,http://127.0.0.1:8080}") String allowedOrigins) {
         CorsConfiguration cfg = new CorsConfiguration();
-        cfg.setAllowedOrigins(Arrays.stream(allowedOrigins.split(","))
+        var origins = Arrays.stream(allowedOrigins.split(","))
                 .map(String::trim)
                 .filter(origin -> !origin.isBlank())
-                .toList());
+                .toList();
+        if (origins.stream().anyMatch(origin -> !isExplicitOrigin(origin))) {
+            throw new IllegalArgumentException("CORS origins must be exact HTTP(S) origins without paths or wildcards.");
+        }
+        cfg.setAllowedOrigins(origins);
         cfg.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         cfg.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-Platform", "Accept", "Origin"));
         cfg.setExposedHeaders(List.of("Authorization"));
@@ -53,6 +58,20 @@ public class SecurityConfig {
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", cfg);
         return source;
+    }
+
+    private static boolean isExplicitOrigin(String origin) {
+        try {
+            URI uri = URI.create(origin);
+            return ("https".equals(uri.getScheme()) || "http".equals(uri.getScheme()))
+                    && uri.getHost() != null
+                    && uri.getRawUserInfo() == null
+                    && uri.getRawPath().isEmpty()
+                    && uri.getRawQuery() == null
+                    && uri.getRawFragment() == null;
+        } catch (IllegalArgumentException invalidOrigin) {
+            return false;
+        }
     }
 
     @Bean
@@ -68,6 +87,17 @@ public class SecurityConfig {
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/v1/sync")
+                        .hasAnyRole("FOODIE","RESTAURANT_ADMIN","MODERADOR","ADMIN_SISTEMA")
+                .requestMatchers(HttpMethod.POST, "/api/v1/sync/ticket")
+                        .hasAnyRole("FOODIE","RESTAURANT_ADMIN","MODERADOR","ADMIN_SISTEMA")
+                .requestMatchers("/api/v1/social/**").hasRole("FOODIE")
+                .requestMatchers("/api/v1/business/**").hasRole("RESTAURANT_ADMIN")
+                .requestMatchers("/api/v1/staff/**").hasAnyRole("ADMIN_SISTEMA","MODERADOR")
+                .requestMatchers("/api/v1/personnel/**").hasRole("ADMIN_SISTEMA")
+                .requestMatchers(HttpMethod.GET,"/api/v1/pqrs/*/history").hasAnyRole("FOODIE","MODERADOR","ADMIN_SISTEMA")
+                .requestMatchers(HttpMethod.GET,"/api/v1/restaurants/*/details").permitAll()
+                .requestMatchers(HttpMethod.POST,"/api/v1/restaurants/*/visit").permitAll()
                 .requestMatchers(HttpMethod.POST,
                         "/api/v1/auth/register",
                         "/api/v1/auth/login",
@@ -81,15 +111,23 @@ public class SecurityConfig {
                         "/api/v1/posts/*/comments",
                         "/api/v1/restaurants",
                         "/api/v1/restaurants/*",
-                        "/api/v1/restaurants/*/menu",
+                        "/api/v1/restaurants/*/menu", "/api/v1/restaurants/*/promotions",
                         "/api/v1/users/*",
                         "/api/v1/users/username/*").permitAll()
-                .requestMatchers(HttpMethod.GET, "/api/v1/users")
+                .requestMatchers(HttpMethod.GET, "/api/v1/favorites", "/api/v1/suggestions").hasRole("FOODIE")
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/favorites/*", "/api/v1/posts/*").hasRole("FOODIE")
+                        .requestMatchers(HttpMethod.DELETE, "/api/v1/favorites/*", "/api/v1/posts/*/comments/*").hasRole("FOODIE")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/reports", "/api/v1/users/me/deactivate").hasRole("FOODIE")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/users")
                         .hasAnyRole("MODERADOR", "ADMIN_SISTEMA")
                 .requestMatchers(HttpMethod.GET, "/api/v1/reservations")
                         .hasAnyRole("FOODIE", "RESTAURANT_ADMIN")
-                .requestMatchers(HttpMethod.GET, "/api/v1/notifications")
-                        .hasAnyRole("FOODIE", "RESTAURANT_ADMIN")
+                .requestMatchers(HttpMethod.PUT, "/api/v1/inbox/preferences")
+                        .hasAnyRole("FOODIE","RESTAURANT_ADMIN","MODERADOR","ADMIN_SISTEMA")
+                .requestMatchers(HttpMethod.PUT, "/api/v1/inbox/devices/*").hasAnyRole("FOODIE","RESTAURANT_ADMIN")
+                .requestMatchers(HttpMethod.DELETE, "/api/v1/inbox/devices/*").hasAnyRole("FOODIE","RESTAURANT_ADMIN")
+                .requestMatchers(HttpMethod.GET, "/api/v1/notifications", "/api/v1/inbox/preferences")
+                        .hasAnyRole("FOODIE","RESTAURANT_ADMIN","MODERADOR","ADMIN_SISTEMA")
                 .requestMatchers(HttpMethod.GET, "/api/v1/pqrs")
                         .hasAnyRole("FOODIE", "MODERADOR", "ADMIN_SISTEMA")
                 .requestMatchers(HttpMethod.GET, "/api/v1/auth/me")
@@ -121,15 +159,15 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.DELETE, "/api/v1/restaurants/*")
                         .hasAnyRole("RESTAURANT_ADMIN", "ADMIN_SISTEMA")
                 .requestMatchers(HttpMethod.POST, "/api/v1/reservations").hasRole("FOODIE")
-                .requestMatchers(HttpMethod.PUT, "/api/v1/reservations/*").hasRole("RESTAURANT_ADMIN")
+                .requestMatchers(HttpMethod.PUT, "/api/v1/reservations/*").hasAnyRole("FOODIE", "RESTAURANT_ADMIN")
                 .requestMatchers(HttpMethod.POST, "/api/v1/pqrs").hasRole("FOODIE")
                 .requestMatchers(HttpMethod.PUT, "/api/v1/pqrs/*")
                         .hasAnyRole("MODERADOR", "ADMIN_SISTEMA")
                 .requestMatchers(HttpMethod.POST, "/api/v1/notifications").hasRole("ADMIN_SISTEMA")
-                .requestMatchers(HttpMethod.PUT, "/api/v1/notifications/*/read",
-                        "/api/v1/notifications/*").hasAnyRole("FOODIE", "RESTAURANT_ADMIN")
-                .requestMatchers(HttpMethod.DELETE, "/api/v1/notifications/*")
-                        .hasAnyRole("FOODIE", "RESTAURANT_ADMIN")
+                .requestMatchers(HttpMethod.PUT, "/api/v1/notifications/*/read", "/api/v1/notifications/read-all")
+                        .hasAnyRole("FOODIE","RESTAURANT_ADMIN","MODERADOR","ADMIN_SISTEMA")
+                .requestMatchers(HttpMethod.DELETE, "/api/v1/notifications/*","/api/v1/notifications")
+                        .hasAnyRole("FOODIE","RESTAURANT_ADMIN","MODERADOR","ADMIN_SISTEMA")
                 .requestMatchers(HttpMethod.POST, "/api/v1/auth/moderators").hasRole("ADMIN_SISTEMA")
                 .requestMatchers(HttpMethod.POST, "/api/v1/auth/restaurant-admin/requests/*/approve")
                         .hasRole("ADMIN_SISTEMA")

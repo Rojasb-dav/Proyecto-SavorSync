@@ -29,7 +29,8 @@ class _RestaurantAdminDashboardState extends State<RestaurantAdminDashboard> {
   final _categoryCtrl = TextEditingController();
   final _descCtrl = TextEditingController();
   final _phoneCtrl = TextEditingController();
-  final _hoursCtrl = TextEditingController(text: 'Lunes a Sábado 12:00 PM - 10:00 PM');
+  List<RestaurantModel> _owned=[];
+  int _price=1;
   final ApiService _apiService = ApiService();
 
   RestaurantModel? _restaurant;
@@ -51,9 +52,12 @@ class _RestaurantAdminDashboardState extends State<RestaurantAdminDashboard> {
 
   Future<void> _loadRestaurant() async {
     try {
-      final list = await _apiService.getRestaurants();
+      final owner=context.read<AuthProvider>().user?.id;
+      final list=(await _apiService.getRestaurants()).where((r)=>r.ownerId==owner).toList();
+      if(!mounted)return;
+      _owned=list;
       if (list.isNotEmpty) {
-        _setRestaurantData(list.first);
+        _setRestaurantData(list.firstWhere((r)=>r.id==_restaurant?.id,orElse:()=>list.first));
       } else {
         if (mounted) setState(() => _loading = false);
       }
@@ -70,9 +74,11 @@ class _RestaurantAdminDashboardState extends State<RestaurantAdminDashboard> {
       _categoryCtrl.text = res.category;
       _descCtrl.text = res.description;
       _phoneCtrl.text = res.phone;
-      _imageUrl = res.imageUrl;
-      _latitude = res.latitude;
-      _longitude = res.longitude;
+      _pickedImage=null;
+      _price=res.priceRange??1;
+      _imageUrl=res.imageUrl;
+      _latitude = res.hasLocation ? res.latitude : null;
+      _longitude = res.hasLocation ? res.longitude : null;
       _loading = false;
     });
   }
@@ -106,6 +112,10 @@ class _RestaurantAdminDashboardState extends State<RestaurantAdminDashboard> {
 
       _mapController.move(LatLng(pos.latitude, pos.longitude), 15.0);
 
+      if(const bool.fromEnvironment('LOCAL_DEMO')) {
+        if(mounted)setState(()=>_gettingLocation=false);
+        return;
+      }
       final url = Uri.parse(
         'https://nominatim.openstreetmap.org/reverse?format=json&lat=${pos.latitude}&lon=${pos.longitude}&zoom=18&addressdetails=1',
       );
@@ -129,7 +139,7 @@ class _RestaurantAdminDashboardState extends State<RestaurantAdminDashboard> {
             _gettingLocation = false;
           });
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Dirección y coordenadas GPS capturadas con éxito 📍'), backgroundColor: Colors.green),
+            const SnackBar(content: Text('Dirección y coordenadas GPS capturadas con éxito'), backgroundColor: Colors.green),
           );
         }
       } else {
@@ -148,6 +158,7 @@ class _RestaurantAdminDashboardState extends State<RestaurantAdminDashboard> {
 
   Future<void> _geocodeAddressIfNeeded(String address) async {
     try {
+      if(const bool.fromEnvironment('LOCAL_DEMO')) return;
       final queryUrl = Uri.parse(
         'https://nominatim.openstreetmap.org/search?q=${Uri.encodeComponent('$address, Bogotá, Colombia')}&format=json&limit=1',
       );
@@ -200,16 +211,22 @@ class _RestaurantAdminDashboardState extends State<RestaurantAdminDashboard> {
         'category': _categoryCtrl.text.trim(),
         'description': _descCtrl.text.trim(),
         'phone': _phoneCtrl.text.trim(),
-        'imageUrl': finalImageUrl,
+        'priceRange':_price,
+        if(_pickedImage!=null)'imageUrl':finalImageUrl,
         'latitude': _latitude,
         'longitude': _longitude,
       };
 
-      await _apiService.createRestaurant(data);
+      final current=_restaurant;
+      final result=current==null?await _apiService.dio.post('/restaurants',data:data):
+        await _apiService.dio.put('/restaurants/${current.id}',data:data);
+      if(!mounted)return;
+      _setRestaurantData(RestaurantModel.fromJson(Map<String,dynamic>.from(result.data)));
+      await _loadRestaurant();
 
       if (!mounted) return;
       setState(() {
-        _imageUrl = finalImageUrl;
+        _pickedImage=null;
         _saving = false;
       });
       ScaffoldMessenger.of(context).showSnackBar(
@@ -219,7 +236,7 @@ class _RestaurantAdminDashboardState extends State<RestaurantAdminDashboard> {
       if (!mounted) return;
       setState(() => _saving = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error al guardar: $e')),
+        const SnackBar(content: Text('No se guardó el establecimiento. Revisa los datos y tu conexión.')),
       );
     }
   }
@@ -235,7 +252,16 @@ class _RestaurantAdminDashboardState extends State<RestaurantAdminDashboard> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Configuración del Establecimiento'),
+        title: DropdownButton<String>(isExpanded:true,value:_restaurant?.id,hint:const Text('Registrar establecimiento'),
+          items:[for(final r in _owned)DropdownMenuItem(value:r.id,child:Text(r.name)),const DropdownMenuItem(value:'new',child:Text('+ Nuevo restaurante'))],
+          onChanged:(id){
+            if(id=='new'){
+              setState((){
+                _restaurant=null;_latitude=null;_longitude=null;_imageUrl=null;_pickedImage=null;_price=1;
+                for(final c in [_nameCtrl,_addressCtrl,_categoryCtrl,_descCtrl,_phoneCtrl]){c.clear();}
+              });
+            }else{_setRestaurantData(_owned.firstWhere((r)=>r.id==id));}
+          }),
         actions: [
           IconButton(
             icon: const Icon(Icons.analytics_rounded, color: AppColors.primary),
@@ -393,7 +419,7 @@ class _RestaurantAdminDashboardState extends State<RestaurantAdminDashboard> {
                                                 ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.primary))
                                                 : const Icon(Icons.my_location_rounded, size: 16, color: AppColors.primary),
                                             label: Text(
-                                              _gettingLocation ? 'Buscando GPS...' : '📍 Autocompletar por mi GPS',
+                                              _gettingLocation ? 'Buscando GPS...' : 'Autocompletar por mi GPS',
                                               style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.primary),
                                             ),
                                           ),
@@ -401,7 +427,7 @@ class _RestaurantAdminDashboardState extends State<RestaurantAdminDashboard> {
                                           TextButton.icon(
                                             onPressed: () => _geocodeAddressIfNeeded(_addressCtrl.text.trim()),
                                             icon: const Icon(Icons.search_rounded, size: 16, color: Colors.blue),
-                                            label: const Text('🔍 Ubicar en el mapa', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.blue)),
+                                            label: const Text('Ubicar en el mapa', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.blue)),
                                           ),
                                         ],
                                       ),
@@ -425,7 +451,7 @@ class _RestaurantAdminDashboardState extends State<RestaurantAdminDashboard> {
                                       ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.primary))
                                       : const Icon(Icons.my_location_rounded, size: 16, color: AppColors.primary),
                                   label: Text(
-                                    _gettingLocation ? 'Buscando GPS...' : '📍 Autocompletar por mi GPS',
+                                    _gettingLocation ? 'Buscando GPS...' : 'Autocompletar por mi GPS',
                                     style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.primary),
                                   ),
                                 ),
@@ -433,7 +459,7 @@ class _RestaurantAdminDashboardState extends State<RestaurantAdminDashboard> {
                                 TextButton.icon(
                                   onPressed: () => _geocodeAddressIfNeeded(_addressCtrl.text.trim()),
                                   icon: const Icon(Icons.search_rounded, size: 16, color: Colors.blue),
-                                  label: const Text('🔍 Ubicar en el mapa', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.blue)),
+                                  label: const Text('Ubicar en el mapa', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.blue)),
                                 ),
                               ],
                             ),
@@ -442,7 +468,7 @@ class _RestaurantAdminDashboardState extends State<RestaurantAdminDashboard> {
                           ],
                           const SizedBox(height: 16),
 
-                          Text('Ubicación Exacta en el Mapa (Toca el mapa para mover el pin 📍)', style: AppTextStyles.caption.copyWith(fontWeight: FontWeight.bold)),
+                          Text('Ubicación Exacta en el Mapa (Toca el mapa para mover el pin)', style: AppTextStyles.caption.copyWith(fontWeight: FontWeight.bold)),
                           const SizedBox(height: 8),
                           ClipRRect(
                             borderRadius: BorderRadius.circular(16),
@@ -463,13 +489,13 @@ class _RestaurantAdminDashboardState extends State<RestaurantAdminDashboard> {
                                   },
                                 ),
                                 children: [
-                                  TileLayer(
+                                  if (const bool.fromEnvironment('LOCAL_DEMO') == false) TileLayer(
                                     urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                                     userAgentPackageName: 'co.edu.umb.savorsync',
                                   ),
                                   MarkerLayer(
                                     markers: [
-                                      Marker(
+                                      if(_latitude!=null && _longitude!=null) Marker(
                                         point: currentLatLng,
                                         width: 50,
                                         height: 50,
@@ -483,7 +509,10 @@ class _RestaurantAdminDashboardState extends State<RestaurantAdminDashboard> {
                           ),
                           const SizedBox(height: 16),
 
-                          _buildFormField('Horarios de Atención', _hoursCtrl, 'Ej. Lunes a Sábado 12:00 PM - 10:00 PM'),
+                    DropdownButtonFormField<int>(key:ValueKey(_restaurant?.id),initialValue:_price,
+                      decoration:const InputDecoration(labelText:'Nivel de precios'),
+                      items:[for(int i=1;i<=4;i++)DropdownMenuItem(value:i,child:Text('Nivel $i'))],
+                      onChanged:(v)=>_price=v??1),
                           const SizedBox(height: 16),
 
                           Text('Descripción / Propuesta Gastronómica', style: AppTextStyles.title),

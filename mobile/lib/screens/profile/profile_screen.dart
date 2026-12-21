@@ -1,3 +1,5 @@
+import '../../core/services/live_sync.dart';
+import '../settings/settings_screen.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
@@ -6,14 +8,13 @@ import 'package:provider/provider.dart';
 import '../../core/constants/colors.dart';
 import '../../core/constants/text_styles.dart';
 import '../../core/services/api_service.dart';
-import '../../core/utils/token_storage.dart';
+
 import '../../models/post_model.dart';
 import '../../models/reservation_model.dart';
 import '../../models/restaurant_model.dart';
 import '../../models/user_model.dart';
 import '../../providers/auth_provider.dart';
 import '../admin/restaurant_admin_dashboard.dart';
-import '../auth/login_screen.dart';
 import '../posts/post_detail_screen.dart';
 import '../restaurants/reservation_ticket_modal.dart';
 import '../restaurants/restaurant_detail_screen.dart';
@@ -27,12 +28,39 @@ class ProfileScreen extends StatefulWidget {
   State<ProfileScreen> createState() => _ProfileScreenState();
 }
 
-class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProviderStateMixin {
+class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProviderStateMixin, LiveView<ProfileScreen> {
+  @override
+  Future<void> reloadLive() async { await _loadData(); }
+
   UserModel? _user;
   List<PostModel> _posts = [];
   List<RestaurantModel> _favorites = [];
+  final _pendingBookings = <String>{};
+  Future<void> _change(ReservationModel r, String next) async {
+    if (!_pendingBookings.add(r.id)) return;
+    setState(() {});
+    try {
+      if (next == 'cancelada' && !await confirmCancellation(context,r)) return;
+      if(!mounted) return;
+      await _apiService.updateReservationStatus(r.id,next);
+    } catch (_) {
+      if(mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('No se pudo cambiar la reserva. Revisa el estado, la hora y tu conexión.')));
+      }
+    } finally {
+      _pendingBookings.remove(r.id);
+      if(mounted) {
+        setState(() {});
+        await _loadData();
+      }
+    }
+  }
   List<ReservationModel> _reservations = [];
   bool _isFollowing = false;
+  bool _pending = false;
+  bool _changing = false;
+  int _version = 0;
   bool _loading = true;
   final ApiService _apiService = ApiService();
   late TabController _tabController;
@@ -51,7 +79,8 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
   }
 
   Future<void> _loadData() async {
-    setState(() => _loading = true);
+    final version=++_version;
+    if(_user==null) setState(() => _loading = true);
     final auth = context.read<AuthProvider>();
     final currentUserId = auth.user?.id;
     final targetId = widget.userId ?? currentUserId;
@@ -60,6 +89,8 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
 
     try {
       final userObj = await _apiService.dio.get('/users/$targetId');
+      final outgoing=targetId==currentUserId ? const [] :
+          (await _apiService.dio.get('/social/privacy')).data['outgoing'] as List;
       final fetchedUser = UserModel.fromJson(Map<String, dynamic>.from(userObj.data));
       final postsList = await _apiService.getUserPosts(targetId);
       final resList = targetId == currentUserId
@@ -67,7 +98,7 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
           : <ReservationModel>[];
       final allRestaurants = await _apiService.getRestaurants();
 
-      final favoriteIds = await TokenStorage().getFavoriteRestaurantIds();
+      final favoriteIds = targetId == currentUserId ? await _apiService.favorites() : <String>[];
       final userFavorites = allRestaurants.where((r) => favoriteIds.contains(r.id)).toList();
 
       final restMap = {for (var r in allRestaurants) r.id: r.name};
@@ -76,7 +107,7 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
         final realName = restMap[r.restaurantId] ??
             (r.restaurantName.isNotEmpty && r.restaurantName != 'Restaurante'
                 ? r.restaurantName
-                : 'Restaurante Bogotá');
+                : 'Establecimiento no disponible');
         return ReservationModel(
           id: r.id,
           restaurantId: r.restaurantId,
@@ -93,18 +124,22 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
       }).toList();
 
       if (!mounted) return;
+      if(!mounted||version!=_version)return;
       setState(() {
         _user = fetchedUser;
         _posts = postsList;
         _reservations = enrichedReservations;
         _favorites = userFavorites;
         _isFollowing = fetchedUser.isFollowing ?? false;
+        _pending=outgoing.any((row)=>row['id']==targetId);
         _loading = false;
       });
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _user = auth.user;
+        if(version!=_version)return;
+        _posts=[];
+        _user = targetId == currentUserId ? auth.user : null;
         _loading = false;
       });
     }
@@ -114,19 +149,26 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
     if (_user == null) return;
 
     final targetId = _user!.id;
-    final newFollowing = !_isFollowing;
-
-    setState(() {
-      _isFollowing = newFollowing;
-    });
-
+    if(_changing) return;
+    final newFollowing = !_isFollowing && !_pending;
+    setState(() => _changing = true);
     try {
       if (newFollowing) {
         await _apiService.dio.post('/follows/$targetId');
       } else {
         await _apiService.dio.delete('/follows/$targetId');
       }
-    } catch (_) {}
+      await _loadData();
+      if (mounted && newFollowing && !_isFollowing) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Solicitud pendiente de aprobación.')));
+      }
+    } catch (_) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('No se pudo actualizar el seguimiento.')));
+    } finally {
+      if(mounted) setState(()=>_changing=false);
+    }
   }
 
   Widget _buildRoleBadge(String? role) {
@@ -166,7 +208,7 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
           Icon(Icons.verified_rounded, color: AppColors.primary, size: 14),
           SizedBox(width: 4),
           Text(
-            '🥑 Foodie Crítico de Bogotá',
+            'Foodie Crítico de Bogotá',
             style: TextStyle(color: AppColors.primary, fontWeight: FontWeight.bold, fontSize: 11),
           ),
         ],
@@ -177,8 +219,8 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
-    final user = _user ?? auth.user;
     final isMe = widget.userId == null || widget.userId == auth.user?.id;
+    final user = _user ?? (isMe ? auth.user : null);
     final cardColor = Theme.of(context).cardColor;
     final textColor = Theme.of(context).textTheme.bodyLarge?.color ?? AppColors.textPrimary;
 
@@ -220,28 +262,11 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                             shape: BoxShape.circle,
                           ),
                           child: IconButton(
-                            icon: const Icon(Icons.logout_rounded, color: Colors.white, size: 20),
-                            tooltip: 'Cerrar Sesión',
+                            icon: const Icon(Icons.settings_outlined, color: Colors.white),
+                            tooltip: 'Configuración',
                             onPressed: () async {
-                              final confirm = await showDialog<bool>(
-                                context: context,
-                                builder: (ctx) => AlertDialog(
-                                  title: const Text('Cerrar Sesión'),
-                                  content: const Text('¿Estás seguro de que deseas salir de tu cuenta en SavorSync?'),
-                                  actions: [
-                                    TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
-                                    TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Cerrar Sesión', style: TextStyle(color: Colors.red))),
-                                  ],
-                                ),
-                              );
-                              if (confirm == true) {
-                                await auth.logout();
-                                if (!context.mounted) return;
-                                Navigator.of(context).pushAndRemoveUntil(
-                                  MaterialPageRoute(builder: (_) => const LoginScreen()),
-                                  (_) => false,
-                                );
-                              }
+                              await Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsScreen()));
+                              if(mounted) await _loadData();
                             },
                           ),
                         ),
@@ -276,7 +301,7 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
 
                       const SizedBox(height: 8),
                       Text(user.fullName ?? cleanUsername, style: AppTextStyles.headline.copyWith(color: textColor)),
-                      Text('@$cleanUsername', style: AppTextStyles.subtle.copyWith(color: textColor.withValues(alpha: 0.7))),
+                      Text('@$cleanUsername', maxLines: 1, overflow: TextOverflow.ellipsis, style: AppTextStyles.subtle.copyWith(color: textColor.withValues(alpha: 0.7))),
                       _buildRoleBadge(user.role),
 
                       if (user.bio != null && user.bio!.isNotEmpty) ...[
@@ -302,7 +327,8 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                       ).animate(delay: 150.ms).fadeIn().slideY(begin: 0.1),
                       const SizedBox(height: 16),
 
-                      if (isMe) ...[
+              if (isMe) ...[
+
                         Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 20),
                           child: Column(
@@ -355,8 +381,8 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                               elevation: 0,
                               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                             ),
-                            onPressed: _toggleFollow,
-                            child: Text(_isFollowing ? 'Siguiendo ✅' : 'Seguir', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white)),
+                            onPressed: _changing ? null : _toggleFollow,
+                            child: Text(_pending ? 'Pendiente · Cancelar solicitud' : _isFollowing ? 'Dejar de seguir' : 'Seguir', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white)),
                           ),
                         ),
 
@@ -403,12 +429,15 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                       },
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(8),
-                        child: CachedNetworkImage(
-                          imageUrl: _posts[i].imageUrl,
-                          fit: BoxFit.cover,
-                          placeholder: (_, __) => Container(color: AppColors.divider),
-                          errorWidget: (_, __, ___) => Container(color: AppColors.divider),
-                        ),
+                        child: Stack(fit:StackFit.expand,children:[
+                          if (_posts[i].imageUrl.isNotEmpty)
+                            CachedNetworkImage(imageUrl:_posts[i].imageUrl,fit:BoxFit.cover,
+                              errorWidget:(_,__,___)=>const Icon(Icons.broken_image_outlined))
+                          else Padding(padding:const EdgeInsets.all(6),child:Text(_posts[i].content,maxLines:3,overflow:TextOverflow.ellipsis)),
+                          if (!_posts[i].isPublic || _posts[i].status!='publicada')
+                            Align(alignment:Alignment.bottomCenter,child:ColoredBox(color:Colors.black87,
+                              child:Text(_posts[i].status=='publicada'?'Oculta':_posts[i].status,style:const TextStyle(color:Colors.white)))),
+                        ]),
                       ),
                     ).animate(delay: Duration(milliseconds: 30 * i)).fadeIn(duration: 200.ms),
                   ),
@@ -424,7 +453,7 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                           const SizedBox(height: 12),
                           Text('Aún no tienes restaurantes en favoritos', style: AppTextStyles.title.copyWith(color: textColor)),
                           const SizedBox(height: 4),
-                          Text('Explora la app y presiona el ❤️ en la ficha del restaurante para guardarlo aquí.', style: AppTextStyles.caption.copyWith(color: textColor.withValues(alpha: 0.7)), textAlign: TextAlign.center),
+                          Text('Explora la app y toca el corazón en la ficha del restaurante para guardarlo aquí.', style: AppTextStyles.caption.copyWith(color: textColor.withValues(alpha: 0.7)), textAlign: TextAlign.center),
                         ],
                       ),
                     ),
@@ -440,12 +469,13 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: Theme.of(context).dividerColor)),
                         leading: ClipRRect(
                           borderRadius: BorderRadius.circular(8),
-                          child: Image.network(r.imageUrl, width: 54, height: 54, fit: BoxFit.cover),
+                          child: r.imageUrl.isEmpty ? const Icon(Icons.storefront) : Image.network(r.imageUrl, width:54,height:54,fit:BoxFit.cover,errorBuilder:(_,__,___)=>const Icon(Icons.storefront)),
                         ),
                         title: Text(r.name, style: AppTextStyles.title.copyWith(color: textColor)),
-                        subtitle: Text('${r.category} • ${r.ratingAverage} ★', style: TextStyle(color: textColor.withValues(alpha: 0.7))),
-                        onTap: () {
-                          Navigator.push(context, MaterialPageRoute(builder: (_) => RestaurantDetailScreen(restaurant: r)));
+                        subtitle: Text('${r.category} • ${r.ratingAverage} de 5', style: TextStyle(color: textColor.withValues(alpha: 0.7))),
+                        onTap: () async {
+                          await Navigator.push(context, MaterialPageRoute(builder: (_) => RestaurantDetailScreen(restaurant: r)));
+                          if(mounted) await _loadData();
                         },
                       );
                     },
@@ -473,9 +503,10 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                       final isConfirmed = res.estado == 'confirmada';
                       final isCanceled = res.estado == 'cancelada';
 
-                      Color estadoColor = Colors.orange;
-                      if (isConfirmed) estadoColor = Colors.green;
-                      if (isCanceled) estadoColor = Colors.red;
+                      Color estadoColor = Theme.of(context).colorScheme.onSurface;
+                      if (isConfirmed) estadoColor = Theme.of(context).brightness == Brightness.dark ? Colors.green.shade200 : Colors.green.shade900;
+                      if (isCanceled) estadoColor = Theme.of(context).colorScheme.error;
+                      if (res.estado == 'completada') estadoColor = Theme.of(context).colorScheme.primary;
 
                       return Container(
                         padding: const EdgeInsets.all(16),
@@ -496,48 +527,32 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
                                   child: Text(res.restaurantName, style: AppTextStyles.title.copyWith(fontSize: 16, color: textColor)),
                                 ),
                                 Chip(
-                                  label: Text(res.estado.toUpperCase(), style: TextStyle(color: estadoColor, fontWeight: FontWeight.bold, fontSize: 10)),
+                                  label: Text(res.statusLabel, style: TextStyle(color: estadoColor, fontWeight: FontWeight.bold, fontSize: 10)),
                                   backgroundColor: estadoColor.withValues(alpha: 0.15),
                                   visualDensity: VisualDensity.compact,
                                 ),
                               ],
                             ),
                             const SizedBox(height: 8),
-                            Text('📅 ${res.fechaReserva} • ⏰ ${res.horaReserva} (${res.numPersonas} personas)', style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w600, color: textColor)),
+                            Text('${res.fechaReserva} · ${res.horaReserva} (${res.numPersonas} personas)', style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w600, color: textColor)),
                             if (res.notas.isNotEmpty)
                               Padding(
                                 padding: const EdgeInsets.only(top: 4),
                                 child: Text('Notas: ${res.notas}', style: AppTextStyles.caption.copyWith(color: textColor.withValues(alpha: 0.7))),
                               ),
                             const Divider(height: 20),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.end,
-                              children: [
-                                ElevatedButton.icon(
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: AppColors.primary,
-                                    minimumSize: const Size(140, 38),
-                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                                  ),
-                                  onPressed: () {
-                                    showDialog(
-                                      context: context,
-                                      builder: (_) => ReservationTicketModal(
-                                        reservationId: res.id,
-                                        restaurantName: res.restaurantName,
-                                        clienteNombre: res.clienteNombre,
-                                        fechaReserva: res.fechaReserva,
-                                        horaReserva: res.horaReserva,
-                                        numPersonas: res.numPersonas,
-                                        estado: res.estado,
-                                      ),
-                                    );
-                                  },
-                                  icon: const Icon(Icons.qr_code_2_rounded, color: Colors.white, size: 20),
-                                  label: const Text('Ver Ticket QR 🎟️', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13)),
-                                ),
-                              ],
-                            ),
+                            Wrap(spacing: 8, runSpacing: 6, children: [
+                              if(res.canCancel) OutlinedButton(
+                                style: OutlinedButton.styleFrom(minimumSize: const Size(100,48)),
+                                onPressed: _pendingBookings.contains(res.id) ? null : () => _change(res,'cancelada'),
+                                child: const Text('Cancelar reserva')),
+                              ElevatedButton.icon(
+                                style: ElevatedButton.styleFrom(minimumSize: const Size(120,48)),
+                                onPressed: () => showDialog(context:context,
+                                  builder: (_) => ReservationTicketModal(reservation:res)),
+                                icon: Icon(res.showTicket ? Icons.qr_code_2 : Icons.receipt_long_outlined),
+                                label: Text(res.showTicket ? 'Ver ticket QR' : 'Ver detalle')),
+                            ]),
                           ],
                         ),
                       );

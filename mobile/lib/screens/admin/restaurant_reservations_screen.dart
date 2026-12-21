@@ -1,9 +1,11 @@
+import '../../core/services/live_sync.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/constants/colors.dart';
 import '../../core/constants/text_styles.dart';
 import '../../core/services/api_service.dart';
 import '../../models/reservation_model.dart';
+import '../restaurants/reservation_ticket_modal.dart';
 
 class RestaurantReservationsScreen extends StatefulWidget {
   final String? restaurantId;
@@ -13,10 +15,34 @@ class RestaurantReservationsScreen extends StatefulWidget {
   State<RestaurantReservationsScreen> createState() => _RestaurantReservationsScreenState();
 }
 
-class _RestaurantReservationsScreenState extends State<RestaurantReservationsScreen> {
+class _RestaurantReservationsScreenState extends State<RestaurantReservationsScreen> with LiveView<RestaurantReservationsScreen> {
+  @override
+  Future<void> reloadLive() async { await _loadReservations(); }
+
   final ApiService _apiService = ApiService();
   List<ReservationModel> _reservations = [];
   bool _loading = true;
+  final _pending = <String>{};
+  Future<void> _change(ReservationModel r, String next) async {
+    if (!_pending.add(r.id)) return;
+    setState(() {});
+    try {
+      if (next == 'cancelada' && !await confirmCancellation(context,r)) return;
+      if(!mounted) return;
+      await _apiService.updateReservationStatus(r.id,next);
+    } catch (_) {
+      if(mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('No se pudo cambiar la reserva. Revisa el estado, la hora y tu conexión.')));
+      }
+    } finally {
+      _pending.remove(r.id);
+      if(mounted) {
+        setState(() {});
+        await _loadReservations();
+      }
+    }
+  }
   String _filterStatus = 'todas';
 
   @override
@@ -53,7 +79,7 @@ class _RestaurantReservationsScreenState extends State<RestaurantReservationsScr
     }
 
     return Scaffold(
-      appBar: AppBar(title: Text('Gestión de Reservas Recibidas', style: AppTextStyles.headline)),
+      appBar: AppBar(title: Text('Reservas',style:AppTextStyles.headline),actions:[IconButton(onPressed:_loadReservations,icon:const Icon(Icons.refresh),tooltip:'Actualizar')]),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 1200),
@@ -76,11 +102,12 @@ class _RestaurantReservationsScreenState extends State<RestaurantReservationsScr
                     children: [
                       _buildFilterChip('todas', 'Todas'),
                       const SizedBox(width: 8),
-                      _buildFilterChip('pendiente', 'Pendientes ⏳'),
+                      _buildFilterChip('pendiente', 'Pendientes'),
                       const SizedBox(width: 8),
-                      _buildFilterChip('confirmada', 'Confirmadas ✅'),
+                      _buildFilterChip('confirmada', 'Confirmadas'),
                       const SizedBox(width: 8),
-                      _buildFilterChip('cancelada', 'Canceladas ❌'),
+                    _buildFilterChip('cancelada','Canceladas'),
+                    _buildFilterChip('completada','Completadas'),
                     ],
                   ),
                 ),
@@ -114,21 +141,22 @@ class _RestaurantReservationsScreenState extends State<RestaurantReservationsScr
                                 crossAxisCount: crossAxisCount,
                                 crossAxisSpacing: 16,
                                 mainAxisSpacing: 16,
-                                childAspectRatio: 1.35,
+                                mainAxisExtent: 340 + (MediaQuery.textScalerOf(context).scale(100)-100).clamp(0.0,180.0).toDouble(),
                               ),
                               itemCount: docs.length,
                               itemBuilder: (context, index) {
                                 final res = docs[index];
                                 final estado = res.estado;
 
-                                Color estadoColor = Colors.orange;
-                                if (estado == 'confirmada') estadoColor = Colors.green;
-                                if (estado == 'cancelada') estadoColor = Colors.red;
+                                final theme=Theme.of(context);
+                                final estadoColor = estado=='cancelada' ? theme.colorScheme.error
+                                    : estado=='confirmada' ? (theme.brightness==Brightness.dark ? Colors.green.shade200 : Colors.green.shade900)
+                                    : theme.colorScheme.onSurface;
 
                                 return Container(
                                   padding: const EdgeInsets.all(16),
                                   decoration: BoxDecoration(
-                                    color: Colors.white,
+                                    color: theme.cardColor,
                                     borderRadius: BorderRadius.circular(16),
                                     border: Border.all(color: AppColors.divider),
                                     boxShadow: [
@@ -147,7 +175,7 @@ class _RestaurantReservationsScreenState extends State<RestaurantReservationsScr
                                           Expanded(
                                             child: Text(
                                               res.clienteNombre,
-                                              style: AppTextStyles.title.copyWith(fontSize: 16),
+                                              style: AppTextStyles.title.copyWith(fontSize: 16,color:theme.colorScheme.onSurface),
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
                                             ),
@@ -174,7 +202,7 @@ class _RestaurantReservationsScreenState extends State<RestaurantReservationsScr
                                         children: [
                                           const Icon(Icons.people_rounded, size: 16, color: AppColors.primary),
                                           const SizedBox(width: 6),
-                                          Text('${res.numPersonas} Personas', style: AppTextStyles.body),
+                                          Text('${res.numPersonas} Personas', style: theme.textTheme.bodyMedium),
                                         ],
                                       ),
                                       const SizedBox(height: 4),
@@ -182,59 +210,35 @@ class _RestaurantReservationsScreenState extends State<RestaurantReservationsScr
                                         children: [
                                           const Icon(Icons.event_rounded, size: 16, color: AppColors.primary),
                                           const SizedBox(width: 6),
-                                          Text('${res.fechaReserva} a las ${res.horaReserva}', style: AppTextStyles.body),
+                                        Expanded(child:Text('${res.fechaReserva} a las ${res.horaReserva}')),
                                         ],
                                       ),
                                       if (res.notas.isNotEmpty) ...[
                                         const SizedBox(height: 6),
                                         Text(
                                           'Notas: ${res.notas}',
-                                          style: AppTextStyles.caption,
+                                          style: theme.textTheme.bodySmall,
                                           maxLines: 2,
                                           overflow: TextOverflow.ellipsis,
                                         ),
                                       ],
                                       const Spacer(),
-                                      if (estado == 'pendiente')
-                                        Row(
-                                          mainAxisAlignment: MainAxisAlignment.end,
-                                          children: [
-                                            OutlinedButton(
-                                              style: OutlinedButton.styleFrom(
-                                                foregroundColor: Colors.red,
-                                                side: const BorderSide(color: Colors.red),
-                                                minimumSize: const Size(90, 36),
-                                              ),
-                                              onPressed: () async {
-                                                await _apiService.updateReservationStatus(res.id, 'cancelada');
-                                                _loadReservations();
-                                              },
-                                              child: const Text('Rechazar'),
-                                            ),
-                                            const SizedBox(width: 8),
-                                            ElevatedButton(
-                                              style: ElevatedButton.styleFrom(
-                                                backgroundColor: Colors.green,
-                                                minimumSize: const Size(110, 36),
-                                              ),
-                                              onPressed: () async {
-                                                await _apiService.updateReservationStatus(res.id, 'confirmada');
-                                                _loadReservations();
-                                              },
-                                              child: const Text('Confirmar', style: TextStyle(color: Colors.white)),
-                                            ),
-                                          ],
-                                        )
-                                      else
-                                        Text(
-                                          estado == 'confirmada'
-                                              ? 'Reserva confirmada ✅'
-                                              : 'Reserva rechazada/cancelada ❌',
-                                          style: AppTextStyles.caption.copyWith(
-                                            color: estadoColor,
-                                            fontWeight: FontWeight.bold,
-                                          ),
-                                        ),
+                      if (res.canCancel || res.canComplete)
+                        Wrap(spacing: 6, runSpacing: 4, children: [
+                          if(res.canCancel) OutlinedButton(
+                            style: OutlinedButton.styleFrom(minimumSize: const Size(96,48)),
+                            onPressed:_pending.contains(res.id)?null:()=>_change(res,'cancelada'),
+                            child:const Text('Cancelar')),
+                          if(estado=='pendiente' && res.canCancel)
+                            ElevatedButton(
+                              style: ElevatedButton.styleFrom(minimumSize: const Size(96,48)),
+                              onPressed:_pending.contains(res.id)?null:()=>_change(res,'confirmada'),
+                              child:const Text('Confirmar')),
+                          if(res.canComplete)
+                            FilledButton(onPressed:_pending.contains(res.id)?null:()=>_change(res,'completada'),
+                              child:const Text('Completar reserva')),
+                        ])
+                      else Text(res.statusLabel, style: AppTextStyles.caption.copyWith(color:estadoColor)),
                                     ],
                                   ),
                                 );
@@ -259,7 +263,7 @@ class _RestaurantReservationsScreenState extends State<RestaurantReservationsScr
       selectedColor: AppColors.primary.withValues(alpha: 0.15),
       checkmarkColor: AppColors.primary,
       labelStyle: TextStyle(
-        color: isSel ? AppColors.primary : AppColors.textPrimary,
+        color: Theme.of(context).colorScheme.onSurface,
         fontWeight: isSel ? FontWeight.bold : FontWeight.normal,
       ),
       onSelected: (_) => setState(() => _filterStatus = key),

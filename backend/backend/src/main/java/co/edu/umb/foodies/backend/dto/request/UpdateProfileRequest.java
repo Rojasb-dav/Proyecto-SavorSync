@@ -8,18 +8,22 @@ import lombok.Data;
 @JsonIgnoreProperties("emailVerified")
 public class UpdateProfileRequest {
 
-    @Size(max = 150)
+    @jakarta.validation.constraints.Pattern(regexp = "(?s).*\\S.*")
+    @Size(max = 100)
     private String fullName;
 
     @Size(max = 1000)
     private String bio;
 
-    @Size(max = 30)
+    @Size(max = 20)
     private String phone;
 
-    @Size(max = 60)
+    @jakarta.validation.constraints.Pattern(regexp = "\\S{3,50}")
+    @Size(max = 50)
     private String username;
 
     @Size(max = 500)
     private String avatarUrl;
+
+    private Boolean privateAccount;
 }

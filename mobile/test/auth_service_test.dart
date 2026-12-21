@@ -130,6 +130,24 @@ void main() {
     expect(await storage.getToken(), isNull);
   });
 
+  test('a forbidden session identity returns to login and clears the token',
+      () async {
+    await storage.saveToken('ineligible-token');
+    final dio = Dio();
+    dio.interceptors.add(InterceptorsWrapper(onRequest: (request, handler) {
+      expect(request.path, '/auth/me');
+      handler.reject(_httpError(request, 403));
+    }));
+
+    final provider = AuthProvider(authService: AuthService(dio: dio));
+    addTearDown(provider.dispose);
+    await provider.bootstrap();
+
+    expect(provider.status, AuthStatus.unauthenticated);
+    expect(provider.user, isNull);
+    expect(await storage.getToken(), isNull);
+  });
+
   test('a service failure preserves the token and permits restoration retry',
       () async {
     await storage.saveToken('stored-token');

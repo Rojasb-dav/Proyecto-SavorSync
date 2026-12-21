@@ -219,10 +219,14 @@ class _UserGovernanceScreenState extends State<UserGovernanceScreen> {
       appBar: AppBar(
         title: const Text('Gestión de Usuarios & Moderadores'),
         actions: [
-          if (isSystemAdmin) Padding(
+          if (isSystemAdmin && MediaQuery.sizeOf(context).width < 650)
+            IconButton(tooltip:'Crear moderador',onPressed:_showCreateModeratorDialog,
+              icon:const Icon(Icons.person_add_rounded))
+          else if (isSystemAdmin) Padding(
             padding: const EdgeInsets.only(right: 16),
             child: ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
+              style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary,
+                  minimumSize:const Size(64,48)),
               onPressed: _showCreateModeratorDialog,
               icon: const Icon(Icons.person_add_rounded, color: Colors.white, size: 18),
               label: const Text('+ Crear Nuevo Moderador', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
@@ -267,16 +271,16 @@ class _UserGovernanceScreenState extends State<UserGovernanceScreen> {
 
                             Color roleBg = Colors.blue.withValues(alpha: 0.1);
                             Color roleColor = Colors.blue;
-                            String roleLabel = 'Foodie 🥑';
+                            String roleLabel = 'Foodie';
 
                             if (isMod) {
                               roleBg = Colors.purple.withValues(alpha: 0.1);
                               roleColor = Colors.purple;
-                              roleLabel = 'Moderador 🛡️';
+                              roleLabel = 'Moderador';
                             } else if (isAdminRest) {
                               roleBg = Colors.orange.withValues(alpha: 0.1);
                               roleColor = Colors.orange;
-                              roleLabel = 'Admin Restaurante 🏪';
+                              roleLabel = 'Admin Restaurante';
                             }
 
                             final nameStr = (user.fullName != null && user.fullName!.isNotEmpty)

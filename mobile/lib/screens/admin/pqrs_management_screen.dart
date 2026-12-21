@@ -1,3 +1,4 @@
+import '../../core/services/live_sync.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -14,7 +15,10 @@ class PqrsManagementScreen extends StatefulWidget {
   State<PqrsManagementScreen> createState() => _PqrsManagementScreenState();
 }
 
-class _PqrsManagementScreenState extends State<PqrsManagementScreen> {
+class _PqrsManagementScreenState extends State<PqrsManagementScreen> with LiveView<PqrsManagementScreen> {
+  @override
+  Future<void> reloadLive() async { await _loadPqrs(); }
+
   final ApiService _apiService = ApiService();
   List<Map<String, dynamic>> _pqrsList = [];
   bool _loading = true;
@@ -42,7 +46,7 @@ class _PqrsManagementScreenState extends State<PqrsManagementScreen> {
 
   void _showResponseModal(BuildContext context, Map<String, dynamic> data) {
     final responseCtrl = TextEditingController(text: data['respuesta'] as String? ?? '');
-    String selectedEstado = 'resuelta';
+    final selectedEstado=switch(data['estado']){'recibida'=>'en_gestion','en_gestion'=>'resuelta',_=>'cerrada'};
 
     showModalBottomSheet(
       context: context,
@@ -72,22 +76,7 @@ class _PqrsManagementScreenState extends State<PqrsManagementScreen> {
                 ],
               ),
               const SizedBox(height: 14),
-              Text('Estado de Cierre:', style: AppTextStyles.caption.copyWith(fontWeight: FontWeight.bold)),
-              Row(
-                children: [
-                  ChoiceChip(
-                    label: const Text('Resuelta ✅'),
-                    selected: selectedEstado == 'resuelta',
-                    onSelected: (_) => setDlgState(() => selectedEstado = 'resuelta'),
-                  ),
-                  const SizedBox(width: 10),
-                  ChoiceChip(
-                    label: const Text('En Gestión ⚙️'),
-                    selected: selectedEstado == 'en_gestion',
-                    onSelected: (_) => setDlgState(() => selectedEstado = 'en_gestion'),
-                  ),
-                ],
-              ),
+                Text('Próximo estado · $selectedEstado',style:AppTextStyles.title),
               const SizedBox(height: 14),
               TextField(
                 controller: responseCtrl,
@@ -106,20 +95,24 @@ class _PqrsManagementScreenState extends State<PqrsManagementScreen> {
                   ),
                   const SizedBox(width: 12),
                   ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(backgroundColor: Colors.green),
+                    style: ElevatedButton.styleFrom(backgroundColor: Colors.green, minimumSize: const Size(64, 54)),
                     icon: const Icon(Icons.send_rounded, color: Colors.white, size: 18),
                     label: const Text('Guardar y Notificar al Cliente', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
                     onPressed: () async {
                       final responseText = responseCtrl.text.trim();
-                      if (responseText.isEmpty) return;
-
-                      await _apiService.updatePQRSStatus(data['id'] ?? '1', selectedEstado);
+                    if(responseText.isEmpty && selectedEstado=='resuelta')return;
+                    try{
+                      await _apiService.dio.put('/pqrs/${data["id"]}',data:{'estado':selectedEstado,'respuesta':responseText});
+                    }catch(_){
+                      if(ctx.mounted)ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content:Text('Caso asignado o estado desactualizado. Actualiza la bandeja.')));
+                      return;
+                    }
 
                       if (!ctx.mounted) return;
                       Navigator.pop(ctx);
                       _loadPqrs();
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Respuesta enviada y cliente notificado'), backgroundColor: Colors.green),
+                      const SnackBar(content:Text('Cambio registrado en el historial del caso.')),
                       );
                     },
                   ),
@@ -212,7 +205,7 @@ class _PqrsManagementScreenState extends State<PqrsManagementScreen> {
                                       borderRadius: BorderRadius.circular(8),
                                     ),
                                     child: Text(
-                                      data['type']?.toString().toUpperCase() ?? 'PQRS',
+                                      data['tipo']?.toString().toUpperCase()??'PQRS',
                                       style: AppTextStyles.caption.copyWith(color: AppColors.primary, fontWeight: FontWeight.bold),
                                     ),
                                   ),
@@ -230,7 +223,8 @@ class _PqrsManagementScreenState extends State<PqrsManagementScreen> {
                               const SizedBox(height: 12),
                               Text(data['subject'] ?? data['asunto'] ?? 'Sin Asunto', style: AppTextStyles.title.copyWith(fontSize: 16)),
                               const SizedBox(height: 4),
-                              Text('Cliente: ${data['clienteNombre'] ?? 'Anónimo'}', style: AppTextStyles.caption),
+                          SelectableText('Radicado $id · Cliente ${data["clienteId"]} · Responsable ${data["empleadoId"]??"por asignar"}',style:AppTextStyles.caption),
+                          if(data['respuesta']!=null)Text(data['respuesta']),
                               const SizedBox(height: 10),
                               Container(
                                 width: double.infinity,
@@ -250,11 +244,11 @@ class _PqrsManagementScreenState extends State<PqrsManagementScreen> {
                                       onPressed: _approving ? null : () => _approveRestaurant(id),
                                       child: const Text('Aprobar administración'),
                                     ),
-                                  if (!isRestaurantRequest || isSystemAdmin)
+                                if ((!isRestaurantRequest || isSystemAdmin) && estado!='cerrada')
                                   ElevatedButton.icon(
-                                    style: ElevatedButton.styleFrom(backgroundColor: isClosed ? AppColors.secondary : AppColors.primary),
+                                    style: ElevatedButton.styleFrom(backgroundColor: isClosed ? AppColors.secondary : AppColors.primary, minimumSize: const Size(64, 54)),
                                     icon: Icon(isClosed ? Icons.edit_note_rounded : Icons.reply_rounded, color: Colors.white, size: 18),
-                                    label: Text(isClosed ? 'Editar Respuesta' : 'Responder Caso', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                                      label:Text(isClosed?'Cerrar caso':estado=='recibida'?'Asignarme':'Resolver'),
                                     onPressed: () => _showResponseModal(context, data),
                                   ),
                                 ],

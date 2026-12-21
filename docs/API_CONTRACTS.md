@@ -1,5 +1,28 @@
 # Contratos REST de SavorSync
 
+## DEMO-06.1 · aceptación local V9
+
+Bajo `/api/v1`, PUT `/reservations/{id}` acepta `estado` o `status` coincidentes. Foodie solo puede solicitar `cancelada` para una reserva propia. El titular del restaurante puede confirmar una pendiente futura, completar una confirmada desde su hora de inicio o cancelar. Solo se cancelan pendientes o confirmadas estrictamente futuras en hora de Bogotá. Una repetición devuelve 409 sin otra notificación. Identificador ajeno o inexistente 404, rol u operación prohibidos 403, estado desconocido o contradictorio 400. El calendario de ocupación suma pendientes y confirmadas. El historial conserva los cuatro estados. Un QR no sustituye la verificación del estado.
+
+Bajo `/business/{id}/offers`, POST conserva el contrato. Título de 1 a 100 caracteres, descripción opcional, fechas ISO ordenadas, descuento positivo de hasta dos decimales inferior a 100 millones, `porcentaje` hasta 100 o `fijo`. Se permite valor cero para eventos. DELETE `/{item}` desactiva sin renovar el plazo al repetir. GET `/business/{id}` devuelve `offers` con `revision` UTC opaca, `remainingMs` y `eligible`. PUT `/{item}/reactivate?revision=…` solo admite una promoción vigente en la misma ventana abierta. DELETE `/{item}/archive?revision=…` retira una promoción inactiva y admite `legacy` para una inactiva sin fecha. Una revisión obsoleta no puede retirar una promoción reactivada. Retiro lógico sin borrado de filas ni medios. Respuestas 200, 403 por titularidad, 404 por elemento no asociado y 409 por conflicto. No hay nuevo canal de sincronización.
+
+## DEMO-06 local sobre V8
+
+Las rutas de esta sección se expresan bajo /api/v1.
+
+- GET /inbox/preferences devuelve types, channels y preferences de la cuenta autenticada. Sin fila, la bandeja está activa y correo y push están desactivados. PUT /inbox/preferences acepta type, channel, enabled booleano y mutedUntil opcional en segundos Unix. Desconocidos y OTP se rechazan con 400. Las preferencias se aplican al crear avisos y se vuelven a comprobar al procesar entregas.
+- PUT /inbox/devices/{installation} vincula una instalación Android (UUID aleatorio por cuenta) con la sesión vigente. El cuerpo contiene token. No enviar como parámetro de URL. Respuestas 200, 400 para entrada incorrecta, 409 por conflicto de propietario o huella y 503 sin clave local. DELETE en la misma ruta desvincula solo al titular. No hay operación pública de lectura del token.
+- GET /notifications añade eventId, resource y resourceId opcionales. Los avisos históricos pueden carecer de vínculo. Los filtros cliente se aplican después del control de destinatario. PUT /notifications/read-all y PUT /notifications/{id}/read marcan lectura. DELETE /notifications o /notifications/{id} retira de la vista sin romper la cola. La navegación requiere una consulta autorizada al recurso y no otorga acceso por conocer el identificador.
+
+
+- GET /social/privacy añade outgoing a privateAccount, incoming y following. La bandeja de solicitudes procede de solicitudes_seguimiento incluso si no existía un aviso anterior. POST /follows/{id} bloquea ambas cuentas y crea una sola solicitud privada y aviso. DELETE cancela o deja de seguir. PUT /social/requests/{solicitante}?approve=true o false solo admite al destinatario. Un aviso histórico no demuestra que la solicitud siga abierta.
+- PUT /users/{id} admite privateAccount opcional en edición propia de Foodie. Al pasar a privada, se conservan seguidores y los nuevos necesitan aprobación. Al volver a pública se mantienen los seguidores y se cancelan las solicitudes entrantes sin conceder permisos en nombre del solicitante. El acceso a contenido público vuelve a ser elegible. PUT /social/privacy aplica la misma regla.
+- La aplicación usa GET /pqrs para casos propios o cola interna, POST /pqrs para radicar y GET /pqrs/{id}/history para consultar. Un caso ajeno no devuelve historial. El cliente no puede editar. Las alertas internas no garantizan recepción por correo.
+- POST /sync/ticket autenticado devuelve ticket de uso único con Cache-Control no-store. GET /sync requiere Upgrade y subprotocolos savorsync y el pase temporal. El único subprotocolo seleccionado es savorsync. No enviar JWT en query. Origen de navegador explícito y credencial obligatoria también en Android. Ante reutilización o revocación, denegar y volver a autenticar.
+- El servidor compara proyecciones de datos confirmados cada 2,5 s y revalida la sesión por conexión. Solo envía ready o refresh. El cliente puede enviar ping. El canal no entrega datos privados ni permite elegir cuenta o recurso. Tras reconexión con espera creciente se vuelve a consultar REST. Este mecanismo no es una cola durable. Cambios que se compensan entre lecturas, campos fuera de la proyección y colisiones de firma pueden requerir refresco adicional. El visitante no abre socket.
+- En modo visitante solo se conserva la primera página pública sin posición durante una hora. El cierre, la invalidación de sesión y cambios locales relevantes solicitan vaciarla. Un equipo desconectado puede conservar contenido que era público al descargarlo. No se garantiza revocación remota instantánea.
+
+
 Flutter Web y Android comparten la base `/api/v1`, configurada mediante `API_BASE_URL`. Las rutas protegidas reciben `Authorization: Bearer <token>`. `X-Platform` declara la plataforma y no concede permisos. La [matriz de autorización](AUTHORIZATION_MATRIX.md) especifica roles, titularidad, visibilidad y cobertura por ruta.
 
 ## Identidad, sesiones y archivos
@@ -8,8 +31,8 @@ Flutter Web y Android comparten la base `/api/v1`, configurada mediante `API_BAS
 |---|---|---|
 | POST `/auth/register` | Entrada `RegisterRequest`. 202 `RegistrationResponse` con `verificationRequired`, `challengeId`, `expiresInMs` y `requestedRole`. No crea sesión. | Público. sólo `foodie` y solicitud `restaurant_admin`. El tipo solicitado se conserva separado del rol efectivo. |
 | POST `/auth/email/verification` | Reenvío validado. 202 `RegistrationResponse`. | Público y limitado por identidad/origen. No devuelve el código. |
-| POST `/auth/email/verify` | `EmailVerificationRequest` con desafío y seis dígitos. AuthResponse sólo tras verificar y persistir sesión. | Público. 400 para inválido/expirado. código de un solo uso. |
-| POST `/auth/login` | Credenciales. 200 AuthResponse con Bearer y expiración positiva. | Cuenta activa y correo verificado. Una contraseña de más de 72 bytes UTF-8 se rechaza con 401 antes de BCrypt. Una cuenta sin verificar recibe 403 sin sesión. |
+| POST `/auth/email/verify` | `EmailVerificationRequest` con desafío y seis dígitos. AuthResponse sólo tras verificar y persistir sesión. | Público. Código de un solo uso. Un desafío inválido, vencido o sin identidad central coherente recibe 400. |
+| POST `/auth/login` | Credenciales. 200 AuthResponse con Bearer y expiración positiva. | Cuenta activa, correo verificado e identidad central coincidente por tipo, ID, correo y nombre de usuario. La contraseña incorrecta, el exceso de 72 bytes UTF-8 o una identidad incoherente reciben 401. Las credenciales válidas de una cuenta inactiva o sin verificar reciben 403 sin sesión. |
 | POST `/auth/forgot-password` | `ForgotPasswordRequest`. 202 con mensaje genérico. | Público. no confirma si la cuenta existe. |
 | POST `/auth/reset-password` | `ResetPasswordRequest` con email, código y contraseña nueva. 200, 400 si el desafío no es válido. | Código PASSWORD_RESET de un solo uso. revoca sesiones de esa identidad. |
 | POST `/auth/restaurant-admin/request` | Descripción validada. 202 con solicitud PQRS. | Foodie activo y verificado, incluso si se registró como Foodie. Actualiza el tipo solicitado y reutiliza la solicitud pendiente. La aprobación del establecimiento es un proceso separado. |
@@ -20,6 +43,8 @@ Flutter Web y Android comparten la base `/api/v1`, configurada mediante `API_BAS
 | GET `/actuator/health` (fuera de `/api/v1`) | 200 `{"status":"UP"}` o 503 `{"status":"DOWN"}`. | Público, comprueba la base de datos. |
 
 `AuthResponse` contiene `token`, `tokenType` (Bearer), `expiresInMs` y `user`. El servidor persiste la sesión antes de emitir la respuesta. El reenvío acepta email y contraseña desde login o un identificador vigente del desafío anterior. Una petición sin prueba válida recibe 202 genérico sin desafío ni rol. El reenvío autorizado conserva el tipo solicitado. Los empleados existentes siguen el flujo individual de verificación de su identidad interna.
+
+Login y recuperación leen con bloqueo de escritura la misma fila de cuenta. La recuperación confirma el cambio de contraseña y la revocación de sesiones en la misma transacción. Flutter descarta el token rechazado por `/auth/me` con 401 o 403, y ofrece reintentar ante indisponibilidad conservando el token. Una lectura pública iniciada desde el modo visitante omite `Authorization`.
 
 La carga usa Cloudinary firmado desde el backend y registra el propietario. La asociación autoriza el mismo recurso y propietario en reintentos, y rechaza reutilizaciones ajenas o arbitrarias. La aprobación de la cuenta y la publicación del restaurante son operaciones distintas.
 
@@ -45,14 +70,47 @@ La carga usa Cloudinary firmado desde el backend y registra el propietario. La a
 
 | Método y ruta | Entrada | Respuesta de éxito declarada |
 |---|---|---|
-| GET `/posts` | Bearer opcional para personalizar likes | 200 `PostDTO[]` |
+| GET `/posts?page=0` | Página desde cero de 20 publicaciones públicas. Seguidos y favoritos primero, después fecha e ID descendentes. Sin parámetro se mantiene la lista compatible con los paneles. | 200 `PostDTO[]`, 400 página negativa |
 | GET `/posts/user/{userId}` | ID de autor | 200 `PostDTO[]` |
 | POST `/posts` | `PostDTO`, calificación entera entre 1 y 5 y `restaurantId` opcional de un local activo | 201 `PostDTO` |
-| DELETE `/posts/{id}` | ID de publicación propia | 204, oculta y conserva las referencias |
+| PUT `/posts/{id}` | Autor. `content` de 1 a 500, `rating` entero 1–5, `imageUrls` sustituye la galería con 0–5 URL distintas propias. Cada campo es opcional. Edición de borrador o antes de 24 h de publicación. | 204, 409 por plazo, 403/404 por permisos |
+| PUT `/posts/{id}` | Transición independiente con `status` publicada u oculta. El autor controla la visibilidad de una publicación, sin levantar medidas de moderación. | 204 |
+| DELETE `/posts/{id}` | ID de publicación propia | 204, baja lógica. Pendiente respaldo y purga. |
+| DELETE `/posts/{id}/comments/{commentId}` | Solo autor del comentario activo sobre contenido visible | 204, 404 si no corresponde |
+| GET `/favorites` y PUT/DELETE `/favorites/{restaurantId}` | Desde la sesión Foodie. Operaciones idempotentes por par. | 200 lista de ID o 204 |
+| GET `/restaurants/{id}/promotions` | Público. Solo ofertas activas vigentes del local activo. | 200 lista de objetos con titulo, descripcion, tipo_descuento, valor_descuento y fecha_fin |
+| GET `/suggestions` | Foodies verificados y activos aún no seguidos, excepto el solicitante | 200 hasta 20 pares de id y username |
+| POST `/reports` | type (comentario, publicacion o restaurante), id, reason y detail opcional. Autor desde sesión. | 201 |
+| POST `/users/me/deactivate` | Solo Foodie. Baja lógica propia con revocación | 204 |
 | GET `/posts/{postId}/comments` | ID publicación | 200 `CommentDTO[]`, 404 |
 | POST `/posts/{postId}/comments` | `content` o `contenido`, `parentId` opcional de la misma publicación | 201 `CommentDTO`, 400 si el padre es inválido, 404 si la publicación no está visible |
 | POST `/posts/{postId}/like` | ID publicación | 200 vacío, 404 |
 
+
+En DEMO-03 el alta de reseña acepta `status=borrador` o publicación y conserva `imageUrl` como primera foto junto a `imageUrls`. La respuesta incluye `publicVisible` y `status`. Ocultar como autor cambia la visibilidad, mientras que el estado de moderación oculta o en revisión impide la republicación. Cada comentario incluye `parentId` y admite 200 caracteres, con raíz y dos niveles de respuesta. Los agregados de catálogo se calculan con reseñas públicas vigentes de cuentas elegibles por identificador de restaurante.
+
+### Extensión académica local DEMO-03.1 a DEMO-05
+
+Todas las rutas siguientes tienen prefijo `/api/v1`. Requieren V7 local. Los identificadores de usuario, propietario y empleado se resuelven desde el principal. Una lectura de historial de otro autor o cliente no devuelve filas.
+
+| Actor | Contrato | Resultado |
+|---|---|---|
+| Foodie | GET y PUT /social/privacy?enabled=true o false | GET devuelve privacidad, entradas y seguidos. PUT cambia privacidad sin expulsar a seguidores existentes. |
+| Foodie | POST y DELETE /follows/{cliente}, PUT /social/requests/{solicitante}?approve=true o false | Seguimiento público o solicitud única. Solo el destinatario puede resolver. DELETE cancela o deja de seguir. |
+| Autor | GET /social/revisions/{publicacion} | Versiones anteriores con texto, nota, fecha y fotos JSON ordenables por orden. Sin contenido tras la baja. |
+| Lectura | GET /posts?page=0&lat=…&lng=… | Página de 20, ambos parámetros de ubicación opcionales como par. Prioriza seguidos, favoritos, proximidad aproximada y fecha. |
+| Público | GET /restaurants/{id}/details y POST /restaurants/{id}/visit | Horarios, galería y respuestas públicas. El evento solo incrementa el contador del local activo. No es un visitante único ni una transacción comercial. |
+| Propietario | GET /business/{id}, PUT /business/{id}/hours | Agenda, historial de menú, horarios, reseñas, respuestas, galería y ofertas. Horarios con day 0–6 desde domingo o date ISO, opens, closes, closed. Prevalece la fecha especial. |
+| Propietario | POST /business/{id}/offers, DELETE /business/{id}/offers/{item} | Alta y desactivación. title, description, start, end, kind porcentaje o fijo, value, event. |
+| Propietario | POST /business/{id}/gallery, DELETE /business/{id}/gallery/{item}, PUT /business/{id}/reviews/{post} | Vincula una URL del registro propio, desvincula la foto o guarda respuesta pública en text. |
+| Propietario | POST /restaurants, PUT /restaurants/{id}, POST /restaurants/{id}/menu y PUT o DELETE /restaurants/{id}/menu/{item} | Altas y cambios independientes. imageUrl requiere activo del propietario. name, price, category e isAvailable corresponden al plato. |
+| Propietario | GET /business/{id}/analytics o /export | from y to inclusivos ISO. Export requiere format pdf o xlsx. archive=true recupera el PDF generado del intervalo. El comparativo usa los días inmediatamente anteriores de igual duración. |
+| Propietario | PUT /business/{id}/schedule?frequency=semanal, mensual u off | Primera generación desde el día siguiente. Se guarda el PDF en MySQL, sin correo. |
+| Empleados | GET /staff y PUT /staff/{reporte} | Métricas globales, cola e historial. Acción en action y nota obligatoria en note. Repetir resolución devuelve 409. |
+| Sistema | GET /personnel y PUT /personnel/{id} | Moderadores internos. name y active. Sin reasignación de roles. Se conserva POST /auth/moderators. |
+| Cliente o empleado | GET /pqrs/{id}/history | El UUID es el radicado. GET del cliente restringido al titular. PUT /pqrs/{id} sigue recibida → en_gestion → resuelta → cerrada. El empleado se asigna al gestionar y la resolución exige respuesta. |
+
+Los indicadores agregan actividad vigente. Reservas por fecha de creación sin canceladas, favoritos y likes aún existentes, comentarios activos y reseñas públicas de cuentas públicas habilitadas. El promedio sin reseñas es nulo. No se deducen atributos demográficos ni se envían notificaciones externas.
 
 ### Restaurantes y menú
 
@@ -83,8 +141,10 @@ La carga usa Cloudinary firmado desde el backend y registra el propietario. La a
 | GET `/pqrs` | Bearer vigente, `userId?` | 200 `Pqrs[]` |
 | POST `/pqrs` | Entidad `Pqrs` | 200 `Pqrs` |
 | PUT `/pqrs/{id}` | Entidad parcial con `estado`, `respuesta` | 200 `Pqrs` |
-| GET `/notifications` | `userId?` | 200 `Notification[]` |
-| POST `/notifications` | Entidad `Notification` | 200 `Notification` |
+| GET `/notifications` | `userId?` debe coincidir con sesión. Bandeja por tipo de cuenta | 200 con id, clienteId o userId, type, title, body, read y createdAt |
+| POST `/notifications` | Entidad `Notification`, solo administrador del sistema | 201 `Notification` |
+| PUT `/notifications/read-all` | Todas las propias | 200 |
+| DELETE `/notifications` | Limpiar bandeja propia, previa confirmación visual | 200 |
 | PUT `/notifications/{id}/read` | ID notificación | 200 `Notification`, 404 |
 | DELETE `/notifications/{id}` | ID notificación | 204, 404 |
 

@@ -14,6 +14,19 @@ import java.util.Optional;
 @Repository
 public interface PasswordResetTokenRepository extends JpaRepository<PasswordResetToken, String> {
 
+    @Query("""
+            select t.identityId as identityId, t.identityType as identityType, t.email as email
+            from PasswordResetToken t where t.id = :id and t.purpose = :purpose
+            """)
+    Optional<ChallengeIdentity> findChallengeIdentity(
+            @Param("id") String id, @Param("purpose") PasswordResetToken.Purpose purpose);
+
+    interface ChallengeIdentity {
+        String getIdentityId();
+        PasswordResetToken.IdentityType getIdentityType();
+        String getEmail();
+    }
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select t from PasswordResetToken t where t.id = :id")
     Optional<PasswordResetToken> findByIdForUpdate(@Param("id") String id);

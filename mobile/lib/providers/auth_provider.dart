@@ -1,3 +1,5 @@
+import '../core/services/live_sync.dart';
+import '../core/services/api_service.dart';
 import 'package:flutter/foundation.dart';
 
 import '../core/services/auth_service.dart';
@@ -219,6 +221,7 @@ class AuthProvider extends ChangeNotifier {
     if (_loading) return;
     _setLoading(true);
     try {
+      LiveSync.stop();
       final confirmed = await _authService.logout();
       _sessionNotice = confirmed
           ? null
@@ -229,10 +232,18 @@ class AuthProvider extends ChangeNotifier {
       _user = null;
       _status = AuthStatus.unauthenticated;
       _setLoading(false);
+      await _forgetFeed();
     }
   }
 
+  Future<void> _forgetFeed() async {
+    try { await ApiService.invalidatePublicFeed(); }
+    catch (_) { _sessionNotice='No se pudo vaciar la copia pública.'; }
+  }
+
   void forceLogout() {
+    LiveSync.stop();
+    _forgetFeed();
     _user = null;
     _status = AuthStatus.unauthenticated;
     _sessionNotice = 'Tu sesión ya no es válida. Vuelve a iniciar sesión.';

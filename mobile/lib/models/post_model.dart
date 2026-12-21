@@ -10,6 +10,9 @@ class PostModel {
   final String content;
   final double rating;
   final String imageUrl;
+  final List<String> imageUrls;
+  final String status;
+  final bool isPublic;
   final int likesCount;
   final int commentsCount;
   final bool likedByMe;
@@ -27,6 +30,9 @@ class PostModel {
     required this.content,
     required this.rating,
     required this.imageUrl,
+    this.imageUrls = const [],
+    this.status = 'publicada',
+    this.isPublic = true,
     required this.likesCount,
     required this.commentsCount,
     required this.createdAt,
@@ -36,6 +42,7 @@ class PostModel {
   });
 
   PostModel copyWith({
+    int? commentsCount,
     int? likesCount,
     bool? likedByMe,
     bool? savedByMe,
@@ -51,8 +58,11 @@ class PostModel {
       content: content,
       rating: rating,
       imageUrl: imageUrl,
+      imageUrls: imageUrls,
+      status: status,
+      isPublic: isPublic,
       likesCount: likesCount ?? this.likesCount,
-      commentsCount: commentsCount,
+      commentsCount: commentsCount ?? this.commentsCount,
       createdAt: createdAt,
       userAvatarUrl: userAvatarUrl,
       likedByMe: likedByMe ?? this.likedByMe,
@@ -72,6 +82,9 @@ class PostModel {
       restaurantAddress: (json['restaurantAddress'] ?? json['direccion']) as String? ?? '',
       content: (json['content'] ?? json['contenido']) as String? ?? '',
       rating: ((json['rating'] ?? json['calificacion']) as num?)?.toDouble() ?? 0.0,
+      imageUrls: (json['imageUrls'] as List?)?.whereType<String>().where((s)=>s.isNotEmpty).toList() ?? const [],
+      status: json['status'] as String? ?? 'publicada',
+      isPublic: json['publicVisible'] as bool? ?? true,
       imageUrl: (json['imageUrl'] ?? json['image_url']) as String? ?? '',
       likesCount: ((json['likesCount'] ?? json['conteo_likes']) as num?)?.toInt() ?? 0,
       commentsCount: ((json['commentsCount'] ?? json['conteo_comentarios']) as num?)?.toInt() ?? 0,

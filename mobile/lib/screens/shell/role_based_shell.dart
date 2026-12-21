@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../../core/services/live_sync.dart';
+import '../notifications/notification_center_screen.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/constants/colors.dart';
@@ -28,6 +30,13 @@ class RoleBasedShell extends StatefulWidget {
 
 class _RoleBasedShellState extends State<RoleBasedShell> {
   int _webRailIndex = 0;
+  @override
+  void initState(){
+    super.initState();
+    if(context.read<AuthProvider>().user!=null) LiveSync.start();
+  }
+  @override
+  void dispose(){LiveSync.stop();super.dispose();}
 
   @override
   Widget build(BuildContext context) {
@@ -97,7 +106,7 @@ class _RoleBasedShellState extends State<RoleBasedShell> {
           NavigationRailDestination(
             icon: Icon(Icons.store_rounded),
             selectedIcon: Icon(Icons.store_rounded, color: AppColors.primary),
-            label: Text('Perfil Local'),
+            label: Text('Operación'),
           ),
         ],
         bodyPages: pages,
@@ -139,7 +148,7 @@ class _RoleBasedShellState extends State<RoleBasedShell> {
           ),
           NavigationRailDestination(
             icon: Icon(Icons.shield_rounded),
-            label: Text('Perfil Moderador'),
+            label: Text('Mi perfil'),
           ),
         ],
         bodyPages: pages,
@@ -177,6 +186,7 @@ class _RoleBasedShellState extends State<RoleBasedShell> {
           ],
         ),
         actions: [
+          const NotificationBell(),
           Center(
             child: Padding(
               padding: const EdgeInsets.only(right: 12.0),

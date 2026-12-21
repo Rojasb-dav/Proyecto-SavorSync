@@ -24,14 +24,17 @@ import org.springframework.test.web.servlet.MockMvc;
 import java.util.List;
 import java.util.Optional;
 
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 
-@WebMvcTest({UserController.class, ReservationController.class, RestaurantController.class,
-        PqrsController.class, NotificationController.class, PostController.class, FileController.class})
+@WebMvcTest(controllers = {UserController.class, ReservationController.class, RestaurantController.class,
+        PqrsController.class, NotificationController.class, PostController.class, FileController.class},
+        properties = "app.cors.allowed-origins=https://app.example.test, https://preview.example.test")
 @Import({SecurityConfig.class, JwtAuthenticationFilter.class, RestSecurityErrors.class, ReservationService.class})
 class AuthorizationMvcTest {
 
@@ -49,12 +52,61 @@ class AuthorizationMvcTest {
     @MockitoBean private MenuItemRepository menu;
     @MockitoBean private PqrsRepository pqrs;
     @MockitoBean private NotificationRepository notifications;
+    @MockitoBean private org.springframework.jdbc.core.JdbcTemplate jdbc;
+    @MockitoBean private co.edu.umb.foodies.backend.service.DeliveryEvents delivery;
     @MockitoBean private PostRepository posts;
     @MockitoBean private CommentRepository comments;
     @MockitoBean private PostService postService;
     @MockitoBean private CloudinaryService cloudinary;
     @MockitoBean private CloudinaryAssetRegistry assetRegistry;
     @MockitoBean private RestaurantImageRepository restaurantImageRepository;
+
+    @Test
+    void preflightAllowsExactOriginsAndExpectedMethodsAndHeaders() throws Exception {
+        for (String origin : List.of("https://app.example.test", "https://preview.example.test")) {
+            for (String method : List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")) {
+                mvc.perform(options("/api/v1/auth/me")
+                                .header("Origin", origin)
+                                .header("Access-Control-Request-Method", method)
+                                .header("Access-Control-Request-Headers", "Authorization, Content-Type, X-Platform"))
+                        .andExpect(status().isOk())
+                        .andExpect(header().string("Access-Control-Allow-Origin", origin))
+                        .andExpect(header().string("Access-Control-Allow-Credentials", "true"))
+                        .andExpect(header().string("Access-Control-Allow-Methods", org.hamcrest.Matchers.containsString(method)))
+                        .andExpect(header().string("Access-Control-Allow-Headers", org.hamcrest.Matchers.allOf(
+                                org.hamcrest.Matchers.containsString("Authorization"),
+                                org.hamcrest.Matchers.containsString("Content-Type"),
+                                org.hamcrest.Matchers.containsString("X-Platform"))))
+                        .andExpect(header().stringValues("Vary", org.hamcrest.Matchers.hasItem("Origin")));
+            }
+        }
+    }
+
+    @Test
+    void preflightRejectsUnconfiguredOriginMethodAndHeaders() throws Exception {
+        for (String origin : List.of("https://other.example.test", "https://preview.example.test.evil.test", "null")) {
+            mvc.perform(options("/api/v1/auth/me").header("Origin", origin)
+                            .header("Access-Control-Request-Method", "GET"))
+                    .andExpect(status().isForbidden())
+                    .andExpect(header().doesNotExist("Access-Control-Allow-Origin"));
+        }
+        mvc.perform(options("/api/v1/auth/me").header("Origin", "https://preview.example.test")
+                        .header("Access-Control-Request-Method", "TRACE"))
+                .andExpect(status().isForbidden());
+        mvc.perform(options("/api/v1/auth/me").header("Origin", "https://preview.example.test")
+                        .header("Access-Control-Request-Method", "POST")
+                        .header("Access-Control-Request-Headers", "X-Unapproved"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void rejectsWildcardAndNonOriginConfiguration() {
+        var securityConfig = new SecurityConfig(null, null);
+        for (String origin : List.of("*", "https://*.example.test", "https://app.example.test/path", "null")) {
+            assertThatThrownBy(() -> securityConfig.corsConfigurationSource(origin))
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+    }
 
     @Test
     void profileContactIsOnlyReturnedToItsOwner() throws Exception {

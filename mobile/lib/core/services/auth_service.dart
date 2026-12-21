@@ -268,7 +268,14 @@ class AuthService {
       final message = data['message'] ?? data['error'];
       if (message is String && message.isNotEmpty) return message;
     }
-    return fallback;
+    return switch (error.response?.statusCode) {
+      401 => 'No se pudo autenticar la solicitud.',
+      403 => 'La cuenta no tiene acceso a esta operación.',
+      409 => 'Los datos entran en conflicto con una cuenta o solicitud existente.',
+      429 => 'Demasiadas solicitudes. Espera antes de intentar de nuevo.',
+      503 => 'El servicio no está disponible. Intenta nuevamente.',
+      _ => fallback,
+    };
   }
 
   Future<AuthResult> signInWithGoogle() {
@@ -309,7 +316,8 @@ class AuthService {
       if (await _tokenStorage.getToken() != token) return null;
       return _authenticatedUser(Map<String, dynamic>.from(response.data as Map));
     } on DioException catch (error) {
-      if (error.response?.statusCode != 401) rethrow;
+      final status = error.response?.statusCode;
+      if (status != 401 && status != 403) rethrow;
       await _tokenStorage.clearIfCurrentToken(token);
       return null;
     }

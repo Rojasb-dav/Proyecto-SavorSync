@@ -1,5 +1,6 @@
 class CommentModel {
   final String id;
+  final String? parentId;
   final String postId;
   final String authorId;
   final String authorName;
@@ -9,6 +10,7 @@ class CommentModel {
 
   const CommentModel({
     required this.id,
+    this.parentId,
     required this.postId,
     required this.authorId,
     required this.authorName,
@@ -25,6 +27,7 @@ class CommentModel {
     }
 
     return CommentModel(
+      parentId: json['parentId'] as String?,
       id: json['id'] as String? ?? '',
       postId: (json['postId'] ?? json['publicacion_id']) as String? ?? '',
       authorId: (json['authorId'] ?? json['cliente_id']) as String? ?? '',

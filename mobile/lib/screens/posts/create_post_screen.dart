@@ -2,17 +2,19 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_rating_bar/flutter_rating_bar.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:provider/provider.dart';
+
 
 import '../../core/constants/colors.dart';
 import '../../core/constants/text_styles.dart';
 import '../../core/services/api_service.dart';
 import '../../models/restaurant_model.dart';
-import '../../providers/auth_provider.dart';
+import '../../models/post_model.dart';
+
 import '../../services/cloudinary_service.dart';
 
 class CreatePostScreen extends StatefulWidget {
-  const CreatePostScreen({super.key});
+  final PostModel? original;
+  const CreatePostScreen({super.key,this.original});
 
   @override
   State<CreatePostScreen> createState() => _CreatePostScreenState();
@@ -20,30 +22,25 @@ class CreatePostScreen extends StatefulWidget {
 
 class _CreatePostScreenState extends State<CreatePostScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _customRestaurantController = TextEditingController();
-  final _addressController = TextEditingController();
+
   final _contentController = TextEditingController();
   final ApiService _apiService = ApiService();
 
   List<RestaurantModel> _registeredRestaurants = [];
   RestaurantModel? _selectedRestaurant;
-  bool _isManualRestaurant = false;
+
   bool _loadingRestaurants = true;
 
-  String _selectedCity = 'Bogotá, D.C.';
-  static const List<String> _cities = [
-    'Bogotá, D.C.',
-    'Chía',
-    'Soacha',
-    'Cajicá',
-    'Zipaquirá',
-    'Medellín',
-    'Cali',
-    'Barranquilla',
-  ];
+  @override
+  void dispose() {
+    _contentController.dispose();
+    super.dispose();
+  }
 
-  XFile? _pickedXFile;
-  Uint8List? _pickedImageBytes;
+  final _existing = <String>[];
+  int get _count => _existing.length+_photos.length;
+  final _photos = <XFile>[];
+  final _previews = <Uint8List>[];
   final _picker = ImagePicker();
   double _rating = 4.0;
   bool _loading = false;
@@ -51,7 +48,15 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
   @override
   void initState() {
     super.initState();
-    _loadRestaurants();
+    final original=widget.original;
+    if(original!=null) {
+      _contentController.text=original.content;
+      _rating=original.rating.clamp(1,5).toDouble();
+      _existing.addAll(original.imageUrls.isNotEmpty ? original.imageUrls : [if(original.imageUrl.isNotEmpty)original.imageUrl]);
+      _loadingRestaurants=false;
+    } else {
+      _loadRestaurants();
+    }
   }
 
   Future<void> _loadRestaurants() async {
@@ -63,9 +68,7 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
           _registeredRestaurants = list;
           if (list.isNotEmpty) {
             _selectedRestaurant = list.first;
-            _addressController.text = list.first.address;
-          } else {
-            _isManualRestaurant = true;
+
           }
           _loadingRestaurants = false;
         });
@@ -73,7 +76,7 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
     } catch (_) {
       if (mounted) {
         setState(() {
-          _isManualRestaurant = true;
+
           _loadingRestaurants = false;
         });
       }
@@ -89,10 +92,15 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
         imageQuality: 85,
       );
       if (pickedFile != null) {
+        if (await pickedFile.length() > 10 * 1024 * 1024 || _count >= 5) {
+          if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Máximo cinco fotos de 10 MB cada una.')));
+          return;
+        }
         final bytes = await pickedFile.readAsBytes();
+        if (!mounted) return;
         setState(() {
-          _pickedXFile = pickedFile;
-          _pickedImageBytes = bytes;
+          _photos.add(pickedFile);
+          _previews.add(bytes);
         });
       }
     } catch (e) {
@@ -100,57 +108,60 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
     }
   }
 
-  Future<void> _submit() async {
+  Future<void> _submit({bool draft = false}) async {
+    if (_loading) return;
     if (!_formKey.currentState!.validate()) return;
-    if (_pickedXFile == null) {
+    final restaurantName=widget.original?.restaurantName ?? _selectedRestaurant?.name ?? '';
+
+    if (restaurantName.isEmpty && widget.original==null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Por favor selecciona una foto para tu reseña')),
+        const SnackBar(content: Text('Selecciona un restaurante del catálogo para vincular la reseña')),
       );
       return;
     }
 
-    final restaurantName = _isManualRestaurant
-        ? _customRestaurantController.text.trim()
-        : _selectedRestaurant?.name ?? 'Restaurante';
-
-    if (restaurantName.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Por favor ingresa o selecciona un restaurante')),
-      );
-      return;
+    if(!draft) {
+      final ok=await showDialog<bool>(context:context,builder:(dialog)=>AlertDialog(
+        title:const Text('Vista previa'),
+        content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+          Text(restaurantName), Text('$_rating de 5'), Text(_contentController.text.trim()),
+          for(final url in _existing) Image.network(url,height:120,errorBuilder:(_,__,___)=>const Icon(Icons.broken_image)),
+          for(final bytes in _previews) Image.memory(bytes,height:120,cacheWidth:480),
+        ])),
+        actions:[
+          TextButton(onPressed:()=>Navigator.pop(dialog,false),child:const Text('Volver')),
+          FilledButton(onPressed:()=>Navigator.pop(dialog,true),child:Text(widget.original==null?'Publicar':'Guardar')),
+        ],
+      ));
+      if(!mounted || ok!=true)return;
     }
-
     setState(() => _loading = true);
     try {
-      final user = context.read<AuthProvider>().user;
-
-      final imageUrl = await CloudinaryService.uploadImageXFile(_pickedXFile!);
-
-      final restaurantId = _isManualRestaurant ? null : _selectedRestaurant?.id;
-      final fullAddress = '${_addressController.text.trim()} ($_selectedCity)';
-
-      await _apiService.createPost({
-        'userId': user?.id ?? '',
-        'username': user?.username ?? 'foodie',
-        'fullName': user?.fullName ?? 'Foodie Bogotá',
-        'userAvatarUrl': user?.avatarUrl,
-        'restaurantId': restaurantId,
-        'restaurantName': restaurantName,
-        'restaurantAddress': fullAddress,
+      final urls = [..._existing];
+      for (final file in _photos) {
+        urls.add(await CloudinaryService.uploadImageXFile(file));
+      }
+      final changes = {
         'content': _contentController.text.trim(),
         'rating': _rating,
-        'imageUrl': imageUrl,
-      });
+        'imageUrls': urls,
+      };
+      if(widget.original==null){
+        await _apiService.createPost({...changes,'restaurantId':_selectedRestaurant!.id,'status':draft?'borrador':'publicada'});
+      }else{
+        await _apiService.dio.put('/posts/${widget.original!.id}',data:changes);
+      }
 
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('¡Reseña publicada exitosamente!'), backgroundColor: Colors.green),
+        SnackBar(content: Text(widget.original!=null?'Cambios guardados':draft ? 'Borrador guardado' : '¡Reseña publicada exitosamente!'), backgroundColor: Colors.green),
       );
       Navigator.pop(context, true);
     } catch (e) {
+      if (!mounted) return;
       setState(() => _loading = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error al crear reseña: $e')),
+        const SnackBar(content: Text('No se guardó la reseña. Verifica la conexión y las fotos JPEG o PNG.')),
       );
     }
   }
@@ -159,7 +170,7 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Nueva Reseña Gastronómica'),
+        title: Text(widget.original==null?'Nueva reseña':'Editar reseña'),
         actions: [
           if (_loading)
             const Padding(
@@ -176,153 +187,53 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
             TextButton(
               onPressed: _submit,
               child: const Text(
-                'Publicar',
+                'Vista previa',
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppColors.primary),
               ),
             ),
         ],
       ),
-      body: SingleChildScrollView(
+      body: AbsorbPointer(absorbing: _loading, child: SingleChildScrollView(
         padding: const EdgeInsets.all(20),
         child: Form(
           key: _formKey,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              GestureDetector(
-                onTap: _showPickerOptions,
-                child: Container(
-                  height: 200,
-                  width: double.infinity,
-                  decoration: BoxDecoration(
-                    color: Colors.grey[200],
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: Colors.grey[300]!),
-                    image: _pickedImageBytes != null
-                        ? DecorationImage(
-                            image: MemoryImage(_pickedImageBytes!),
-                            fit: BoxFit.cover,
-                          )
-                        : null,
-                  ),
-                  child: _pickedImageBytes == null
-                      ? Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            const Icon(Icons.add_a_photo_rounded, size: 44, color: AppColors.primary),
-                            const SizedBox(height: 8),
-                            Text('Toca para añadir una foto de tu experiencia', style: AppTextStyles.subtle),
-                          ],
-                        )
-                      : null,
-                ),
-              ),
-              const SizedBox(height: 24),
+              if(_existing.isNotEmpty) Wrap(children:[
+                for(final url in _existing) Stack(children:[
+                  Image.network(url,width:100,height:100,fit:BoxFit.cover,errorBuilder:(_,__,___)=>const SizedBox(width:100,height:100,child:Icon(Icons.broken_image))),
+                  IconButton.filled(tooltip:'Quitar foto',onPressed:()=>setState(()=>_existing.remove(url)),icon:const Icon(Icons.close)),
+                ])
+              ]),
+              if (_photos.isNotEmpty) Wrap(spacing: 6, children: [
+                for (int i=0; i<_photos.length; i++) Stack(children: [
+                  Image.memory(_previews[i],width:100,height:100,fit:BoxFit.cover,cacheWidth:300),
+                  IconButton.filled(tooltip:'Quitar foto', icon:const Icon(Icons.close),onPressed:_loading ? null : (){
+                    setState(() { _photos.removeAt(i); _previews.removeAt(i); });
+                  }),
+                ]),
+              ]),
+              OutlinedButton.icon(onPressed: _loading || _count>=5 ? null : _showPickerOptions,
+                icon: const Icon(Icons.add_a_photo),label:Text('Añadir foto ($_count/5)')),
+              if(widget.original==null) TextButton(onPressed:_loading ? null : ()=>_submit(draft:true),child:const Text('Guardar borrador')),
+              const SizedBox(height: 16),
 
               Text('Restaurante Gastronómico', style: AppTextStyles.title),
               const SizedBox(height: 8),
-              if (_loadingRestaurants)
+              if(widget.original!=null) Text(widget.original!.restaurantName)
+              else if (_loadingRestaurants)
                 const LinearProgressIndicator(color: AppColors.primary)
-              else Column(
-                children: [
-                  if (!_isManualRestaurant && _registeredRestaurants.isNotEmpty) ...[
-                    DropdownButtonFormField<RestaurantModel>(
-                      value: _selectedRestaurant,
-                      decoration: const InputDecoration(
-                        labelText: 'Selecciona un restaurante registrado en Bogotá',
-                        prefixIcon: Icon(Icons.storefront_rounded, color: AppColors.primary),
-                      ),
-                      items: [
-                        ..._registeredRestaurants.map((r) => DropdownMenuItem(
-                              value: r,
-                              child: Text('${r.name} - ${r.category}'),
-                            )),
-                      ],
-                      onChanged: (val) {
-                        setState(() {
-                          _selectedRestaurant = val;
-                          if (val != null) {
-                            _addressController.text = val.address;
-                          }
-                        });
-                      },
-                    ),
-                    const SizedBox(height: 6),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: TextButton.icon(
-                        onPressed: () {
-                          setState(() {
-                            _isManualRestaurant = true;
-                            _customRestaurantController.clear();
-                            _addressController.clear();
-                          });
-                        },
-                        icon: const Icon(Icons.edit_note_rounded, size: 18),
-                        label: const Text('¿No aparece en la lista? Escribir manualmente'),
-                      ),
-                    ),
-                  ] else ...[
-                    TextFormField(
-                      controller: _customRestaurantController,
-                      decoration: const InputDecoration(
-                        labelText: 'Nombre del restaurante',
-                        hintText: 'Ej. La Puerta Falsa',
-                        prefixIcon: Icon(Icons.edit_outlined, color: AppColors.primary),
-                      ),
-                      validator: (v) => _isManualRestaurant && (v == null || v.trim().isEmpty)
-                          ? 'Ingresa el nombre del lugar'
-                          : null,
-                    ),
-                    if (_registeredRestaurants.isNotEmpty) ...[
-                      const SizedBox(height: 6),
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: TextButton.icon(
-                          onPressed: () {
-                            setState(() {
-                              _isManualRestaurant = false;
-                              if (_selectedRestaurant != null) {
-                                _addressController.text = _selectedRestaurant!.address;
-                              }
-                            });
-                          },
-                          icon: const Icon(Icons.arrow_back_rounded, size: 18),
-                          label: const Text('Volver a seleccionar de la lista'),
-                        ),
-                      ),
-                    ],
-                  ],
-                ],
+              else if (_registeredRestaurants.isEmpty)
+                TextButton(onPressed: _loadRestaurants, child: const Text('Sin restaurantes disponibles. Reintentar'))
+              else DropdownButtonFormField<RestaurantModel>(
+                initialValue: _selectedRestaurant,
+                isExpanded: true,
+                items: [for (final r in _registeredRestaurants) DropdownMenuItem(
+                  value:r,child:Text('${r.name} · ${r.address}',overflow:TextOverflow.ellipsis))],
+                onChanged: _loading ? null : (value)=>setState(()=>_selectedRestaurant=value),
               ),
-              const SizedBox(height: 16),
-
-              Text('Ciudad / Zona', style: AppTextStyles.title),
-              const SizedBox(height: 8),
-              DropdownButtonFormField<String>(
-                value: _selectedCity,
-                decoration: const InputDecoration(
-                  prefixIcon: Icon(Icons.location_city_rounded, color: AppColors.primary),
-                ),
-                items: _cities
-                    .map((c) => DropdownMenuItem(value: c, child: Text(c)))
-                    .toList(),
-                onChanged: (val) {
-                  if (val != null) setState(() => _selectedCity = val);
-                },
-              ),
-              const SizedBox(height: 16),
-
-              Text('Dirección o Punto de Referencia', style: AppTextStyles.title),
-              const SizedBox(height: 8),
-              TextFormField(
-                controller: _addressController,
-                decoration: const InputDecoration(
-                  hintText: 'Ej. Calle 11 # 6-50, La Candelaria',
-                  prefixIcon: Icon(Icons.pin_drop_rounded, color: AppColors.primary),
-                ),
-              ),
-              const SizedBox(height: 16),
+              const SizedBox(height:16),
 
               Text('Calificación de la Experiencia', style: AppTextStyles.title),
               const SizedBox(height: 8),
@@ -342,7 +253,7 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
                     onRatingUpdate: (rating) => setState(() => _rating = rating),
                   ),
                   const SizedBox(width: 12),
-                  Text('$_rating ★', style: AppTextStyles.title.copyWith(color: AppColors.accent)),
+                  Text('$_rating de 5', style: AppTextStyles.title.copyWith(color: AppColors.accent)),
                 ],
               ),
               const SizedBox(height: 16),
@@ -351,6 +262,7 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
               const SizedBox(height: 8),
               TextFormField(
                 controller: _contentController,
+                  maxLength: 500,
                 maxLines: 4,
                 decoration: const InputDecoration(
                   hintText: 'Cuéntale a la comunidad de Bogotá qué tal estuvo la atención, los sabores y el ambiente...',
@@ -360,7 +272,7 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
             ],
           ),
         ),
-      ),
+      )),
     );
   }
 

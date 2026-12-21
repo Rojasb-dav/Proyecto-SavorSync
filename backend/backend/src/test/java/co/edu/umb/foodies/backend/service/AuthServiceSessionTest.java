@@ -127,6 +127,35 @@ class AuthServiceSessionTest {
     }
 
     @Test
+    void loginWithoutMatchingIdentityDoesNotPersistSession() {
+        allowLogin();
+        when(identities.matchesForUpdate("client", user.getId(), EMAIL, user.getUsername())).thenReturn(false);
+
+        assertThatThrownBy(() -> service.login(loginRequest(), new MockHttpServletRequest()))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED));
+        verifyNoInteractions(clientSessions, employeeSessions);
+    }
+
+    @Test
+    void emailVerificationWithoutMatchingIdentityDoesNotConsumeChallengeOrPersistSession() {
+        var target = org.mockito.Mockito.mock(PasswordResetTokenRepository.ChallengeIdentity.class);
+        when(target.getIdentityType()).thenReturn(
+                co.edu.umb.foodies.backend.model.PasswordResetToken.IdentityType.client);
+        when(target.getIdentityId()).thenReturn(user.getId());
+        when(target.getEmail()).thenReturn(EMAIL);
+        when(resetTokens.findChallengeIdentity("challenge-id",
+                co.edu.umb.foodies.backend.model.PasswordResetToken.Purpose.EMAIL_VERIFICATION))
+                .thenReturn(Optional.of(target));
+        when(users.findByIdForUpdate(user.getId())).thenReturn(Optional.of(user));
+        user.setEmailVerified(false);
+
+        assertThat(service.verifyEmail("challenge-id", "123456", new MockHttpServletRequest())).isNull();
+        assertThat(user.getEmailVerified()).isFalse();
+        verifyNoInteractions(challenges, clientSessions, employeeSessions);
+    }
+
+    @Test
     void unverifiedAccountCannotStartANormalSession() {
         user.setEmailVerified(false);
         allowLogin();
@@ -187,8 +216,9 @@ class AuthServiceSessionTest {
 
     @Test
     void resettingPasswordConsumesCodeAndRevokesOnlyThatAccountSessions() {
-        when(users.findByEmail(EMAIL)).thenReturn(Optional.of(user));
-        when(employees.findByEmail(EMAIL)).thenReturn(Optional.empty());
+        when(users.existsByEmail(EMAIL)).thenReturn(true);
+        when(users.findByEmailForUpdate(EMAIL)).thenReturn(Optional.of(user));
+        when(identities.matchesForUpdate("client", user.getId(), EMAIL, user.getUsername())).thenReturn(true);
         when(challenges.consumePasswordResetChallenge(
                 user.getId(), EMAIL, "123456", co.edu.umb.foodies.backend.model.PasswordResetToken.IdentityType.client))
                 .thenReturn(true);
@@ -205,8 +235,9 @@ class AuthServiceSessionTest {
 
     @Test
     void invalidResetCodeDoesNotUpdatePasswordOrRevokeSessions() {
-        when(users.findByEmail(EMAIL)).thenReturn(Optional.of(user));
-        when(employees.findByEmail(EMAIL)).thenReturn(Optional.empty());
+        when(users.existsByEmail(EMAIL)).thenReturn(true);
+        when(users.findByEmailForUpdate(EMAIL)).thenReturn(Optional.of(user));
+        when(identities.matchesForUpdate("client", user.getId(), EMAIL, user.getUsername())).thenReturn(true);
         when(challenges.consumePasswordResetChallenge(
                 user.getId(), EMAIL, "000000", co.edu.umb.foodies.backend.model.PasswordResetToken.IdentityType.client))
                 .thenReturn(false);
@@ -218,8 +249,9 @@ class AuthServiceSessionTest {
     }
 
     private void allowLogin() {
-        when(users.findByEmail(EMAIL)).thenReturn(Optional.of(user));
-        when(employees.findByEmail(EMAIL)).thenReturn(Optional.empty());
+        when(users.existsByEmail(EMAIL)).thenReturn(true);
+        when(users.findByEmailForUpdate(EMAIL)).thenReturn(Optional.of(user));
+        when(identities.matchesForUpdate("client", user.getId(), EMAIL, user.getUsername())).thenReturn(true);
         when(passwordEncoder.matches(PASSWORD, ENCODED_PASSWORD)).thenReturn(true);
     }
 

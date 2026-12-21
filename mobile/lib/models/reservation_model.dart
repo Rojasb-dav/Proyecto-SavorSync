@@ -11,6 +11,20 @@ class ReservationModel {
   final String estado; // 'pendiente' | 'confirmada' | 'cancelada' | 'completada'
   final DateTime createdAt;
 
+  // El contrato de reservas usa la hora civil de Colombia.
+  DateTime? get instant => DateTime.tryParse('${fechaReserva}T$horaReserva-05:00');
+  bool eligibleAt(DateTime now) =>
+      (estado == 'pendiente' || estado == 'confirmada') &&
+      (instant?.isAfter(now) ?? false);
+  bool get canCancel => eligibleAt(DateTime.now());
+  bool get canComplete => estado == 'confirmada' &&
+      instant != null && !instant!.isAfter(DateTime.now());
+  bool get showTicket => estado == 'confirmada' && canCancel;
+  String get statusLabel => const {
+    'pendiente':'Pendiente', 'confirmada':'Confirmada',
+    'completada':'Completada', 'cancelada':'Cancelada',
+  }[estado] ?? 'Sin verificar';
+
   const ReservationModel({
     required this.id,
     required this.restaurantId,
@@ -42,7 +56,7 @@ class ReservationModel {
       fechaReserva: (json['fechaReserva'] ?? json['fecha_reserva']) as String? ?? '',
       horaReserva: (json['horaReserva'] ?? json['hora_reserva']) as String? ?? '',
       notas: json['notas'] as String? ?? '',
-      estado: (json['estado'] ?? json['status']) as String? ?? 'pendiente',
+      estado: (json['estado'] ?? json['status']) as String? ?? '',
       createdAt: dt,
     );
   }

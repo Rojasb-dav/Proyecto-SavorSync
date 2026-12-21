@@ -2,10 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/constants/colors.dart';
+import '../../core/constants/text_styles.dart';
 import '../../providers/auth_provider.dart';
 import '../auth/login_screen.dart';
 import '../shell/role_based_shell.dart';
@@ -98,21 +98,21 @@ class _SplashScreenState extends State<SplashScreen> {
               const SizedBox(height: 24),
               Text(
                 'SavorSync',
-                style: GoogleFonts.playfairDisplay(
+                style: AppTextStyles.display(const TextStyle(
                   color: Colors.white,
                   fontSize: 38,
                   fontWeight: FontWeight.w700,
                   letterSpacing: -0.5,
-                ),
+                )),
               ).animate(delay: 200.ms).fadeIn(duration: 700.ms).slideY(begin: 0.2),
               const SizedBox(height: 8),
               Text(
                 'Sabores de Bogotá, en tu bolsillo',
-                style: GoogleFonts.inter(
+                style: AppTextStyles.sans(TextStyle(
                   color: Colors.white.withValues(alpha: 0.85),
                   fontSize: 14,
                   fontWeight: FontWeight.w400,
-                ),
+                )),
               ).animate(delay: 400.ms).fadeIn(duration: 700.ms),
               if (auth.status == AuthStatus.unavailable) ...[
                 const SizedBox(height: 24),

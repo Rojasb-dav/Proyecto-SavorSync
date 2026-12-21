@@ -1,6 +1,33 @@
 # Matriz de autorización
 
-Describe los permisos del código V3.4 y su cobertura local. Las rutas sin autorización explícita se deniegan por defecto. Para los cuerpos HTTP, consultar los [contratos REST](API_CONTRACTS.md).
+Describe los permisos del código hasta DEMO-06 y su cobertura local. Las rutas sin autorización explícita se deniegan por defecto. Para los cuerpos HTTP, consultar los [contratos REST](API_CONTRACTS.md).
+
+## DEMO-06.1 · operaciones locales V9
+
+El administrador de restaurante debe ser titular del establecimiento para consultar, crear, desactivar, reactivar o retirar una promoción. La baja de eventos conserva el contrato anterior. La lista pública solo devuelve ofertas activas, vigentes y de restaurantes visibles. Las referencias cruzadas no conceden permisos. El cliente nunca decide la fecha de baja.
+
+## DEMO-06 · comunicación
+
+| Ruta bajo /api/v1 | Acceso | Condición |
+|---|---|---|
+| GET y PUT inbox/preferences | Cuatro roles activos | El principal determina tabla y propietario. Los empleados no registran push Android. Sin OTP configurable. |
+| PUT y DELETE inbox/devices/{installation} | Foodie y administrador de restaurante | Exclusivamente cliente autenticado. Registro ligado a sesión, desvinculación propia. |
+| POST sync/ticket y GET sync | Cuenta activa con sesión | Pase de 15 segundos, un uso. Origen explícito en navegador. Reevaluar sesión antes de emitir una señal y usar REST para el contenido. |
+| GET notifications y PUT de lectura, DELETE individual o masivo | Cuatro roles | Bandejas de clientes y empleados separadas. No se selecciona otro destinatario. |
+| PUT social/requests/{id} | Foodie receptor | Solo su propia solicitud entrante. El solicitante cancela mediante DELETE follows/{idDestino}. |
+
+## Extensión móvil DEMO-03
+
+| Ruta bajo /api/v1 | Acceso | Condición |
+|---|---|---|
+| GET posts con page, GET restaurants/{id}/promotions | Público | Solo contenido público vigente. La sesión permite ordenar el feed sin ampliar visibilidad. |
+| GET favorites, PUT y DELETE favorites/{id} | Foodie | Solo la lista propia. Alta para local activo. |
+| GET suggestions, POST reports | Foodie | Sin exponer correo o teléfono. Reportes de referencias públicas existentes. |
+| PUT posts/{id} | Foodie | Autor, medios propios, plazo de edición independiente de la visibilidad. |
+| DELETE posts/{id}/comments/{commentId} | Foodie | Autor, publicación visible y comentario activo del mismo post. |
+| POST users/me/deactivate | Foodie | Identidad del principal. Revoca sesiones sin borrar el historial. |
+
+Las escrituras requieren autenticación y rol Foodie. Se esperan 401 sin sesión y 403 por rol incorrecto. La prueba de integración móvil cubre un subconjunto de la matriz. Quedan por acreditar las cuentas privadas y las solicitudes de seguimiento.
 
 ## Roles y respuestas
 
@@ -38,9 +65,12 @@ Describe los permisos del código V3.4 y su cobertura local. Las rutas sin autor
 | DELETE /api/v1/users/{id} | 401 | 403 | 403 | 403 | 403 | Permitir | Sólo Admin sistema. Desactiva y revoca sesiones sin borrar historial. | 204 | AuthorizationMvcTest, SessionMySqlTest |
 | GET /api/v1/reservations | 401 | 403 | Propias | Restaurantes propios | 403 | 403 | No acepta identidad/restaurantId como autoridad; ajeno 403/404. | 200 | AuthorizationMvcTest |
 | POST /api/v1/reservations | 401 | 403 | Permitir | 403 | 403 | 403 | Foodie activo y verificado, cliente desde JWT y restaurante activo bajo bloqueo. Si el local está desactivado, 409. | 201 | SessionMySqlTest |
-| PUT /api/v1/reservations/{id} | 401 | 403 | 403 | Sólo restaurante propio | 403 | 403 | Titular activo y verificado. En un local dado de baja solo se permite cerrar o cancelar reservas que aún estén abiertas. | 200 | AuthorizationMvcTest |
-| GET /api/v1/notifications | 401 | 403 | Propias | Propias | 403 | 403 | No leer bandeja ajena. | 200 | AuthorizationMvcTest |
-| PUT /api/v1/notifications/{id}/read, DELETE /api/v1/notifications/{id} | 401 | 403 | Sólo propia | Sólo propia | 403 | 403 | Titular del registro obligatorio. | 200 al marcar, 204 al borrar | AuthorizationMvcTest |
+| PUT /api/v1/reservations/{id} | 401 | 403 | Solo cancelar propias | Solo restaurante propio | 403 | 403 | Cuenta activa y verificada, titularidad revalidada bajo bloqueo. Ajena 404. Estado terminal o fuera de plazo 409. | 200 | SessionMySqlTest |
+| GET /api/v1/notifications | 401 | 403 | Propias | Propias | Propias | Propias | La cuenta procede de la sesión. userId ajeno devuelve 403. Clientes y empleados consultan tablas separadas. | 200 | AuthorizationMvcTest, SessionMySqlTest |
+| PUT /api/v1/notifications/{id}/read, DELETE /api/v1/notifications/{id} | 401 | 403 | Propia | Propia | Propia | Propia | ID y destinatario obligatorios. Ajeno 404. | 200 al marcar, 204 al borrar | AuthorizationMvcTest y ensayo local |
+| PUT /api/v1/notifications/read-all, DELETE /api/v1/notifications | 401 | 403 | Propias | Propias | Propias | Propias | Nunca toman el destinatario del cuerpo. No resuelven solicitudes. | 200 | SessionMySqlTest para lectura masiva |
+| POST /api/v1/sync/ticket | 401 | 403 | Sí | Sí | Sí | Sí | JWT y sesión elegible. Uso único y vencimiento en 15 s. | 200 | Ensayo WS local |
+| GET /api/v1/sync (Upgrade) | 401 | Denegado | Propia | Propia | Propia | Propia | Pase emitido por servidor, rol, cuenta y sesión vigentes. No admite temas de otros recursos. | 101 | Dos clientes sintéticos y rechazo de repetición |
 | POST /api/v1/notifications | 401 | 403 | 403 | 403 | 403 | Permitir | Sólo Admin sistema crea notificación por esta ruta. | 201 | AuthorizationMvcTest |
 | GET /api/v1/pqrs | 401 | 403 | Propias | 403 | Permitir | Permitir | Foodie ve las propias; Moderador/Admin gestiona; userId ajeno se restringe en servicio. | 200 | AuthorizationMvcTest |
 | POST /api/v1/pqrs | 401 | 403 | Permitir | 403 | 403 | 403 | Autor desde sesión Foodie. | 201 | AuthorizationMvcTest |
@@ -54,3 +84,20 @@ Describe los permisos del código V3.4 y su cobertura local. Las rutas sin autor
 ## Alcance de la evidencia
 
 Hay pruebas negativas de roles internos frente a escrituras sociales, usuario no verificado, restaurante no aprobado y propiedad de perfiles/archivos; pruebas MySQL verifican registro–OTP–sesión, solicitud/aprobación, revocación y titularidad de archivos. Existen pruebas unitarias/MockMvc de reservas, PQRS y notificaciones. No se ejecutó una prueba combinatoria de cada celda ni E2E en Flutter Web/Android. Las filas sin caso específico son reglas inspeccionadas, no cobertura exhaustiva. No se afirman permisos efectivos en producción.
+
+## DEMO-03.1 a DEMO-05 · MySQL local con V7
+
+El filtro mantiene denegación por defecto. Ver [contratos y parámetros](API_CONTRACTS.md). En las lecturas protegidas por titularidad algunas consultas devuelven una lista vacía en vez de revelar la existencia del registro.
+
+| Operación | Autorización | Evidencia o límite |
+|---|---|---|
+| Feed y comentarios | Solo publicación vigente de autor elegible y público o seguimiento aprobado. El autor mantiene acceso propio mientras no esté eliminada. | Prueba de rechazo, aceptación y pérdida de seguimiento. |
+| /social/privacy y /social/requests | Foodie autenticado. La decisión afecta únicamente a una solicitud recibida por el principal. | Repetición, destinatario incorrecto, rechazo y aprobación. |
+| /social/revisions | Foodie autor del contenido vigente | Otro usuario obtiene lista vacía. No hay recuperación por API. |
+| /restaurants/{id}/details y /visit | Público sobre establecimiento activo. Visita solo incrementa un agregado. | Métrica orientativa, sin deduplicación de personas. |
+| /business y subrutas, administración de carta | Administrador de restaurante con titularidad. La galería exige además registro propio del archivo. | Se ejercitaron denegaciones cruzadas para panel, carta, activo, oferta, métricas y exportación. |
+| /staff | Moderador o administrador del sistema | Foodie rechazado. Resolución única por reporte. |
+| /personnel y creación de moderador | Solo administrador del sistema. Edición limitada a nombre y actividad de moderadores. | Moderador rechazado. La desactivación invalida la sesión. |
+| Historial PQRS | Titular o personal de plataforma. Actualización por empleado responsable o administrador del sistema. | Otra cuenta obtiene lista vacía. Se comprueban transiciones y el rechazo de cierre directo. |
+
+No hay autorización para aplicar este esquema en proveedores externos. Las copias offline de contenido previamente público y las URL de proveedores ya compartidas no se invalidan de forma remota.

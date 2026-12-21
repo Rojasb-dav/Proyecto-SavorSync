@@ -89,37 +89,20 @@ public class AuthService {
             throw invalidCredentials();
         }
         String email = normalizeEmail(req.getEmail());
-        User user = userRepository.findByEmail(email).orElse(null);
-        Employee employee = employeeRepository.findByEmail(email).orElse(null);
+        AuthAccounts accounts = lockAccountsByEmail(email);
+        User user = accounts.user();
+        Employee employee = accounts.employee();
 
-        if (user != null && employee != null) {
-            throw invalidCredentials();
-        }
-        if (user != null) {
-            if (!Boolean.TRUE.equals(user.getIsActive())) {
-                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Cuenta inactiva.");
-            }
-            if (!passwordEncoder.matches(req.getPassword(), user.getPassword())) {
-                throw invalidCredentials();
-            }
-            if (!Boolean.TRUE.equals(user.getEmailVerified())) {
-                throw new ResponseStatusException(HttpStatus.FORBIDDEN,
-                        "EMAIL_VERIFICATION_REQUIRED: verifica tu correo antes de iniciar sesión.");
-            }
+        if (user != null
+                && passwordEncoder.matches(req.getPassword(), user.getPassword())
+                && identities.matchesForUpdate("client", user.getId(), user.getEmail(), user.getUsername())) {
+            requireLoginEligibility(user.getIsActive(), user.getEmailVerified());
             return createClientSession(user, httpReq);
         }
-
-        if (employee != null) {
-            if (!Boolean.TRUE.equals(employee.getIsActive())) {
-                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Cuenta inactiva.");
-            }
-            if (!passwordEncoder.matches(req.getPassword(), employee.getPassword())) {
-                throw invalidCredentials();
-            }
-            if (!Boolean.TRUE.equals(employee.getEmailVerified())) {
-                throw new ResponseStatusException(HttpStatus.FORBIDDEN,
-                        "EMAIL_VERIFICATION_REQUIRED: verifica tu correo antes de iniciar sesión.");
-            }
+        if (employee != null
+                && passwordEncoder.matches(req.getPassword(), employee.getPassword())
+                && identities.matchesForUpdate("employee", employee.getId(), employee.getEmail(), employee.getUsername())) {
+            requireLoginEligibility(employee.getIsActive(), employee.getEmailVerified());
             return createEmployeeSession(employee, httpReq);
         }
         throw invalidCredentials();
@@ -127,26 +110,39 @@ public class AuthService {
 
     @Transactional
     public AuthResponse verifyEmail(String challengeId, String code, HttpServletRequest httpReq) {
-        var verified = challenges.verify(challengeId, code,
-                PasswordResetToken.Purpose.EMAIL_VERIFICATION);
-        if (verified.isEmpty()) return null;
+        var purpose = PasswordResetToken.Purpose.EMAIL_VERIFICATION;
+        var target = passwordResetTokenRepository.findChallengeIdentity(challengeId, purpose).orElse(null);
+        if (target == null || target.getIdentityId() == null || target.getIdentityType() == null) return null;
 
-        PasswordResetToken challenge = verified.get();
-        if (challenge.getIdentityType() == PasswordResetToken.IdentityType.client) {
-            User user = userRepository.findById(challenge.getIdentityId()).orElse(null);
+        // Keep the order account -> identity -> challenge -> session, also used by password reset.
+        if (target.getIdentityType() == PasswordResetToken.IdentityType.client) {
+            User user = userRepository.findByIdForUpdate(target.getIdentityId()).orElse(null);
             if (user == null || !Boolean.TRUE.equals(user.getIsActive())
-                    || !normalizeEmail(user.getEmail()).equals(challenge.getEmail())) return null;
+                    || !normalizeEmail(user.getEmail()).equals(target.getEmail())
+                    || !identities.matchesForUpdate("client", user.getId(), user.getEmail(), user.getUsername())
+                    || !verifyChallengeFor(target, challengeId, code)) return null;
             user.setEmailVerified(true);
             userRepository.saveAndFlush(user);
             return createClientSession(user, httpReq);
         }
 
-        Employee employee = employeeRepository.findById(challenge.getIdentityId()).orElse(null);
+        Employee employee = employeeRepository.findByIdForUpdate(target.getIdentityId()).orElse(null);
         if (employee == null || !Boolean.TRUE.equals(employee.getIsActive())
-                || !normalizeEmail(employee.getEmail()).equals(challenge.getEmail())) return null;
+                || !normalizeEmail(employee.getEmail()).equals(target.getEmail())
+                || !identities.matchesForUpdate("employee", employee.getId(), employee.getEmail(), employee.getUsername())
+                || !verifyChallengeFor(target, challengeId, code)) return null;
         employee.setEmailVerified(true);
         employeeRepository.saveAndFlush(employee);
         return createEmployeeSession(employee, httpReq);
+    }
+
+    private boolean verifyChallengeFor(PasswordResetTokenRepository.ChallengeIdentity target,
+                                       String challengeId, String code) {
+        return challenges.verify(challengeId, code, PasswordResetToken.Purpose.EMAIL_VERIFICATION)
+                .filter(challenge -> target.getIdentityId().equals(challenge.getIdentityId())
+                        && target.getIdentityType() == challenge.getIdentityType()
+                        && target.getEmail().equals(challenge.getEmail()))
+                .isPresent();
     }
 
     @Transactional
@@ -168,10 +164,12 @@ public class AuthService {
                     "Demasiadas solicitudes. Espera antes de intentar nuevamente.");
         }
 
-        User user = userRepository.findByEmail(email).orElse(null);
-        Employee employee = employeeRepository.findByEmail(email).orElse(null);
-        if (user != null && employee == null && !Boolean.TRUE.equals(user.getEmailVerified())
+        AuthAccounts accounts = lockAccountsByEmail(email);
+        User user = accounts.user();
+        Employee employee = accounts.employee();
+        if (user != null && !Boolean.TRUE.equals(user.getEmailVerified())
                 && Boolean.TRUE.equals(user.getIsActive())
+                && identities.matchesForUpdate("client", user.getId(), user.getEmail(), user.getUsername())
                 && canResumeVerification(request, previous, email, user.getId(),
                         PasswordResetToken.IdentityType.client, user.getPassword())) {
             var issued = challenges.issue(user.getId(), email, PasswordResetToken.IdentityType.client,
@@ -180,8 +178,9 @@ public class AuthService {
             return new RegistrationResponse(true, issued.challengeId(), issued.expiresInMs(),
                     requestedRole == null ? "foodie" : requestedRole);
         }
-        if (employee != null && user == null && !Boolean.TRUE.equals(employee.getEmailVerified())
+        if (employee != null && !Boolean.TRUE.equals(employee.getEmailVerified())
                 && Boolean.TRUE.equals(employee.getIsActive())
+                && identities.matchesForUpdate("employee", employee.getId(), employee.getEmail(), employee.getUsername())
                 && canResumeVerification(request, previous, email, employee.getId(),
                         PasswordResetToken.IdentityType.employee, employee.getPassword())) {
             var issued = challenges.issue(employee.getId(), email, PasswordResetToken.IdentityType.employee,
@@ -199,7 +198,6 @@ public class AuthService {
                     || !passwordEncoder.matches(request.password(), passwordHash)) {
                 return false;
             }
-            identities.lockForChallenge(identityType.name(), identityId);
             return true;
         }
         if (previous == null || previous.getConsumedAt() != null
@@ -207,7 +205,6 @@ public class AuthService {
                 || identityType != previous.getIdentityType()) {
             return false;
         }
-        identities.lockForChallenge(identityType.name(), identityId);
         return passwordResetTokenRepository.consumeForResend(previous.getId()) == 1;
     }
 
@@ -284,14 +281,14 @@ public class AuthService {
             throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
                     "Demasiadas solicitudes. Espera antes de intentar nuevamente.");
         }
-        User user = userRepository.findByEmail(email).orElse(null);
-        Employee employee = employeeRepository.findByEmail(email).orElse(null);
-        if (user != null && employee == null) {
-            identities.lockForChallenge("client", user.getId());
+        AuthAccounts accounts = lockAccountsByEmail(email);
+        User user = accounts.user();
+        Employee employee = accounts.employee();
+        if (user != null && identities.matchesForUpdate("client", user.getId(), user.getEmail(), user.getUsername())) {
             challenges.issue(user.getId(), email, PasswordResetToken.IdentityType.client,
                     PasswordResetToken.Purpose.PASSWORD_RESET, sourceAddress(request), true);
-        } else if (employee != null && user == null) {
-            identities.lockForChallenge("employee", employee.getId());
+        } else if (employee != null && identities.matchesForUpdate(
+                "employee", employee.getId(), employee.getEmail(), employee.getUsername())) {
             challenges.issue(employee.getId(), email, PasswordResetToken.IdentityType.employee,
                     PasswordResetToken.Purpose.PASSWORD_RESET, sourceAddress(request), true);
         }
@@ -307,16 +304,18 @@ public class AuthService {
             return false;
         }
 
-        User user = userRepository.findByEmail(email).orElse(null);
-        Employee employee = employeeRepository.findByEmail(email).orElse(null);
-        if ((user == null) == (employee == null)) return false;
+        AuthAccounts accounts = lockAccountsByEmail(email);
+        User user = accounts.user();
+        Employee employee = accounts.employee();
+        if (user == null && employee == null) return false;
 
         PasswordResetToken.IdentityType identityType = user != null
                 ? PasswordResetToken.IdentityType.client
                 : PasswordResetToken.IdentityType.employee;
         String identityId = user != null ? user.getId() : employee.getId();
-        identities.lockForChallenge(identityType.name(), identityId);
-        if (!challenges.consumePasswordResetChallenge(identityId, email, code, identityType)) return false;
+        String username = user != null ? user.getUsername() : employee.getUsername();
+        if (!identities.matchesForUpdate(identityType.name(), identityId, email, username)
+                || !challenges.consumePasswordResetChallenge(identityId, email, code, identityType)) return false;
 
         String encoded = passwordEncoder.encode(newPassword);
         if (user != null) {
@@ -329,6 +328,29 @@ public class AuthService {
             employeeSessionRepository.revokeActiveByEmployeeId(employee.getId());
         }
         return true;
+    }
+
+    private AuthAccounts lockAccountsByEmail(String email) {
+        // Existence checks preserve the cross-type ambiguity check and leave the entity cache empty.
+        boolean clientExists = userRepository.existsByEmail(email);
+        boolean employeeExists = employeeRepository.existsByEmail(email);
+        User user = clientExists && !employeeExists ? userRepository.findByEmailForUpdate(email)
+                .filter(account -> email.equals(normalizeEmail(account.getEmail()))).orElse(null) : null;
+        Employee employee = employeeExists && !clientExists ? employeeRepository.findByEmailForUpdate(email)
+                .filter(account -> email.equals(normalizeEmail(account.getEmail()))).orElse(null) : null;
+        return new AuthAccounts(user, employee);
+    }
+
+    private record AuthAccounts(User user, Employee employee) {}
+
+    private static void requireLoginEligibility(Boolean active, Boolean verified) {
+        if (!Boolean.TRUE.equals(active)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Cuenta inactiva.");
+        }
+        if (!Boolean.TRUE.equals(verified)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "EMAIL_VERIFICATION_REQUIRED: verifica tu correo antes de iniciar sesión.");
+        }
     }
 
     private AuthResponse createClientSession(User user, HttpServletRequest request) {

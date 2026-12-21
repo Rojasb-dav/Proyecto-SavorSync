@@ -1,4 +1,7 @@
+import '../../core/services/live_sync.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/constants/colors.dart';
@@ -7,13 +10,17 @@ import '../../core/services/api_service.dart';
 import '../../providers/auth_provider.dart';
 
 class CreatePqrsScreen extends StatefulWidget {
-  const CreatePqrsScreen({super.key});
+  final bool history;
+  const CreatePqrsScreen({super.key,this.history=false});
 
   @override
   State<CreatePqrsScreen> createState() => _CreatePqrsScreenState();
 }
 
-class _CreatePqrsScreenState extends State<CreatePqrsScreen> with SingleTickerProviderStateMixin {
+class _CreatePqrsScreenState extends State<CreatePqrsScreen> with SingleTickerProviderStateMixin, LiveView<CreatePqrsScreen> {
+  @override
+  Future<void> reloadLive() async { await _loadPqrs(); }
+
   final _formKey = GlobalKey<FormState>();
   final _asuntoCtrl = TextEditingController();
   final _descCtrl = TextEditingController();
@@ -21,13 +28,14 @@ class _CreatePqrsScreenState extends State<CreatePqrsScreen> with SingleTickerPr
 
   String _tipo = 'peticion';
   bool _loading = false;
+  bool _failed = false;
   late TabController _tabController;
   List<Map<String, dynamic>> _myPqrsList = [];
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
+    _tabController = TabController(length: 2, vsync: this,initialIndex:widget.history?1:0);
     _loadPqrs();
   }
 
@@ -43,9 +51,9 @@ class _CreatePqrsScreenState extends State<CreatePqrsScreen> with SingleTickerPr
     try {
       final list = await _apiService.getPQRS();
       if (mounted) {
-        setState(() => _myPqrsList = list);
+        setState(() { _failed=false; _myPqrsList = list; });
       }
-    } catch (_) {}
+    } catch (_) { if(mounted)setState(()=>_failed=true); }
   }
 
   Future<void> _submitPqrs() async {
@@ -58,9 +66,7 @@ class _CreatePqrsScreenState extends State<CreatePqrsScreen> with SingleTickerPr
 
     try {
       await _apiService.createPQRS({
-        'clienteId': user.id,
-        'clienteEmail': user.email,
-        'clienteNombre': user.fullName ?? user.username,
+
         'tipo': _tipo,
         'asunto': _asuntoCtrl.text.trim(),
         'descripcion': _descCtrl.text.trim(),
@@ -77,12 +83,12 @@ class _CreatePqrsScreenState extends State<CreatePqrsScreen> with SingleTickerPr
         ),
       );
       await _loadPqrs();
-      _tabController.animateTo(1);
+      if(mounted)_tabController.animateTo(1);
     } catch (e) {
       if (!mounted) return;
       setState(() => _loading = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error al enviar radicado: $e')),
+        const SnackBar(content: Text('No se pudo radicar. Verifica los campos y la conexión.')),
       );
     }
   }
@@ -122,7 +128,7 @@ class _CreatePqrsScreenState extends State<CreatePqrsScreen> with SingleTickerPr
                   Text('Tipo de Solicitud *', style: AppTextStyles.title),
                   const SizedBox(height: 8),
                   DropdownButtonFormField<String>(
-                    value: _tipo,
+                    initialValue: _tipo,
                     decoration: const InputDecoration(
                       prefixIcon: Icon(Icons.category_rounded, color: AppColors.primary),
                     ),
@@ -173,6 +179,7 @@ class _CreatePqrsScreenState extends State<CreatePqrsScreen> with SingleTickerPr
 
           user == null
               ? const Center(child: Text('Debes iniciar sesión para ver tus radicados.'))
+              : _failed ? Center(child:TextButton(onPressed:_loadPqrs,child:const Text('Error al cargar historial · Reintentar')))
               : _myPqrsList.isEmpty
                   ? Center(
                       child: Column(
@@ -195,20 +202,14 @@ class _CreatePqrsScreenState extends State<CreatePqrsScreen> with SingleTickerPr
                         final estado = data['status'] ?? data['estado'] ?? 'recibida';
                         final respuesta = data['respuesta'] as String? ?? '';
 
-                        Color estadoColor = Colors.orange;
-                        String estadoText = 'RECIBIDA ⏳';
-                        if (estado == 'en_gestion') {
-                          estadoColor = Colors.blue;
-                          estadoText = 'EN GESTIÓN ⚙️';
-                        } else if (estado == 'resuelta' || estado == 'cerrada') {
-                          estadoColor = Colors.green;
-                          estadoText = 'RESUELTA ✅';
-                        }
+                        final colors = Theme.of(context).colorScheme;
+                        final estadoText = ticketState(estado);
+                        final estadoColor = colors.onSecondaryContainer;
 
                         return Container(
                           padding: const EdgeInsets.all(16),
                           decoration: BoxDecoration(
-                            color: Colors.white,
+                            color: colors.surface,
                             borderRadius: BorderRadius.circular(16),
                             border: Border.all(color: AppColors.divider),
                             boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 4)],
@@ -216,7 +217,7 @@ class _CreatePqrsScreenState extends State<CreatePqrsScreen> with SingleTickerPr
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Row(
+                              Wrap(spacing:8, runSpacing:4, crossAxisAlignment:WrapCrossAlignment.center,
                                 children: [
                                   Container(
                                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -229,18 +230,29 @@ class _CreatePqrsScreenState extends State<CreatePqrsScreen> with SingleTickerPr
                                       style: AppTextStyles.caption.copyWith(color: AppColors.primary, fontWeight: FontWeight.bold),
                                     ),
                                   ),
-                                  const Spacer(),
                                   Chip(
                                     label: Text(estadoText, style: TextStyle(color: estadoColor, fontWeight: FontWeight.bold, fontSize: 10)),
-                                    backgroundColor: estadoColor.withValues(alpha: 0.15),
+                                    backgroundColor: colors.secondaryContainer,
                                     visualDensity: VisualDensity.compact,
                                   ),
                                 ],
                               ),
                               const SizedBox(height: 10),
-                              Text(data['subject'] ?? data['asunto'] ?? 'Sin Asunto', style: AppTextStyles.title),
+                            Text(ticketDate(data['createdAt']??data['created_at'])),
+                            TicketNumber(id:data['id'].toString()),
+                            Text(data['asunto']??'Solicitud',style:Theme.of(context).textTheme.titleMedium),
+                            TextButton(onPressed:() async{
+                              try{
+                                final rows=(await _apiService.dio.get('/pqrs/${data["id"]}/history')).data as List;
+                                if(context.mounted){
+                                  showModalBottomSheet<void>(context:context,
+                                    useSafeArea:true,isScrollControlled:true,showDragHandle:true,
+                                    builder:(_)=>TicketTimeline(id:data['id'].toString(), rows:rows));
+                                }
+                              }catch(_){if(context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Historial no disponible.')));}
+                            },child:const Text('Ver historial')),
                               const SizedBox(height: 6),
-                              Text(data['description'] ?? data['descripcion'] ?? '', style: AppTextStyles.body),
+                              Text(data['description'] ?? data['descripcion'] ?? ''),
                               if (respuesta.isNotEmpty) ...[
                                 const Divider(height: 24),
                                 Container(
@@ -257,7 +269,7 @@ class _CreatePqrsScreenState extends State<CreatePqrsScreen> with SingleTickerPr
                                         children: [
                                           const Icon(Icons.support_agent_rounded, color: Colors.green, size: 18),
                                           const SizedBox(width: 8),
-                                          Text('Respuesta Oficial del Moderador:', style: AppTextStyles.caption.copyWith(color: Colors.green.shade900, fontWeight: FontWeight.bold)),
+                                          Expanded(child:Text('Respuesta del equipo', style: AppTextStyles.caption.copyWith(color: Colors.green.shade900, fontWeight: FontWeight.bold))),
                                         ],
                                       ),
                                       const SizedBox(height: 6),
@@ -274,5 +286,65 @@ class _CreatePqrsScreenState extends State<CreatePqrsScreen> with SingleTickerPr
         ],
       ),
     );
+  }
+}
+
+String ticketDate(dynamic raw) {
+  final d = DateTime.tryParse(raw?.toString() ?? '');
+  return d==null ? 'Fecha no disponible' : DateFormat('dd/MM/yyyy · HH:mm').format(d.toLocal());
+}
+
+String ticketState(dynamic value) => const {
+  'recibida':'Recibida', 'recibido':'Recibida', 'en_gestion':'En gestión',
+  'en_proceso':'En proceso','resuelta':'Resuelta','cerrada':'Cerrada',
+}[value] ?? (value?.toString().replaceAll('_',' ') ?? 'Sin estado');
+
+class TicketNumber extends StatelessWidget {
+  const TicketNumber({super.key,required this.id});
+  final String id;
+  @override
+  Widget build(BuildContext context)=>Row(children:[
+    Expanded(child:SelectableText('Radicado $id')),
+    IconButton(tooltip:'Copiar radicado',icon:const Icon(Icons.copy_outlined),onPressed:()async{
+      String feedback;
+      try {
+        await Clipboard.setData(ClipboardData(text:id));
+        feedback='Radicado copiado';
+      }catch(_){feedback='Selecciona el radicado para copiarlo.';}
+      if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(feedback)));
+    }),
+  ]);
+}
+
+class TicketTimeline extends StatelessWidget {
+  const TicketTimeline({super.key,required this.id,required this.rows});
+  final String id;
+  final List rows;
+  @override
+  Widget build(BuildContext context) {
+    final theme=Theme.of(context);
+    final color=theme.colorScheme.primary;
+    return SafeArea(child:ConstrainedBox(
+      constraints:BoxConstraints(maxHeight:MediaQuery.sizeOf(context).height*.75),
+      child:ListView(shrinkWrap:true,padding:const EdgeInsets.fromLTRB(20,0,20,20),children:[
+        Text('Historial de la solicitud',style:theme.textTheme.titleLarge),
+        TicketNumber(id:id),
+        if(rows.isEmpty)const Text('Todavía no hay actuaciones registradas.'),
+        for(var i=0;i<rows.length;i++)
+          IntrinsicHeight(child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Column(children:[
+              Icon(Icons.radio_button_checked,size:20,color:color),
+              if(i<rows.length-1)Expanded(child:Container(width:2,color:theme.colorScheme.outlineVariant)),
+            ]),
+            const SizedBox(width:12),
+            Expanded(child:Padding(padding:const EdgeInsets.only(bottom:18),
+              child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                Text(ticketState(rows[i]['estado']),style:theme.textTheme.titleMedium),
+                Text(ticketDate(rows[i]['fecha']),style:theme.textTheme.bodySmall),
+                if((rows[i]['respuesta']??'').toString().trim().isNotEmpty)
+                  SelectableText(rows[i]['respuesta']),
+              ]))),
+          ])),
+      ])));
   }
 }

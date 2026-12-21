@@ -1,6 +1,6 @@
+import 'package:flutter/foundation.dart' show LicenseRegistry, LicenseEntryWithLineBreaks;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 
 import 'core/constants/colors.dart';
@@ -13,6 +13,10 @@ import 'screens/splash/splash_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  LicenseRegistry.addLicense(() async* {
+    yield LicenseEntryWithLineBreaks(const ['Roboto'],
+        await rootBundle.loadString('assets/fonts/LICENSE-Roboto.txt'));
+  });
   SystemChrome.setSystemUIOverlayStyle(
     const SystemUiOverlayStyle(
       statusBarColor: Colors.transparent,
@@ -94,7 +98,7 @@ class _SavorSyncAppState extends State<SavorSyncApp> {
         surface: cardColor,
         error: AppColors.error,
       ),
-      textTheme: GoogleFonts.interTextTheme(base.textTheme).apply(
+      textTheme: AppTextStyles.theme(base.textTheme).apply(
         bodyColor: textColor,
         displayColor: textColor,
       ),

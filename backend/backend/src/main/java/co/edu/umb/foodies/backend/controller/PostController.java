@@ -21,7 +21,9 @@ public class PostController {
     private final PostService postService;
 
     @GetMapping
-    public ResponseEntity<List<PostDTO>> getAllPosts(HttpServletRequest request) {
+    public ResponseEntity<List<PostDTO>> getAllPosts(HttpServletRequest request, @RequestParam(required=false) Integer page,
+            @RequestParam(required=false) Double lat, @RequestParam(required=false) Double lng) {
+        if (page != null) return ResponseEntity.ok(postService.page(getUserIdFromRequest(request), page, lat, lng));
         String userId = getUserIdFromRequest(request);
         return ResponseEntity.ok(postService.getAllPosts(userId));
     }
@@ -35,6 +37,18 @@ public class PostController {
     @PostMapping
     public ResponseEntity<PostDTO> createPost(@RequestBody PostDTO postDTO, HttpServletRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(postService.createPost(postDTO, request.getUserPrincipal().getName()));
+    }
+
+    @PutMapping("/{id}")
+    public ResponseEntity<Void> edit(@PathVariable String id, @RequestBody PostDTO body, HttpServletRequest request) {
+        postService.updateOwn(id, request.getUserPrincipal().getName(), body);
+        return ResponseEntity.noContent().build();
+    }
+
+    @DeleteMapping("/{postId}/comments/{id}")
+    public ResponseEntity<Void> deleteComment(@PathVariable String postId, @PathVariable String id, HttpServletRequest request) {
+        postService.removeComment(postId, id, request.getUserPrincipal().getName());
+        return ResponseEntity.noContent().build();
     }
 
     @DeleteMapping("/{id}")

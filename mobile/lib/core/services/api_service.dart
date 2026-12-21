@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
@@ -39,6 +41,14 @@ class ApiService {
           } catch (error) {
             handler.reject(DioException(requestOptions: options, error: error));
           }
+        },
+        onResponse: (response,handler) async {
+          final req=response.requestOptions;
+          if(req.method!='GET' && (req.path.startsWith('/posts')||req.path.startsWith('/users/')||
+              req.path=='/social/privacy'||req.path.startsWith('/staff/')||req.path=='/auth/logout')){
+            try{await invalidatePublicFeed();}catch(_){offlineFeed=false;}
+          }
+          handler.next(response);
         },
         onError: (error, handler) async {
           final token = error.requestOptions.extra[_requestToken];
@@ -95,10 +105,41 @@ class ApiService {
   // ===========================================================================
   // 1. PUBLICACIONES (POSTS)
   // ===========================================================================
-  Future<List<PostModel>> getPosts() async {
-    final response = await _dio.get('/posts');
-    final list = response.data as List;
-    return list.map((e) => PostModel.fromJson(Map<String, dynamic>.from(e))).toList();
+  bool offlineFeed = false;
+  static int _publicEpoch=0;
+  static Future<void> invalidatePublicFeed() async {
+    _publicEpoch++;
+    await (await SharedPreferences.getInstance()).remove('feed.public.v7.$baseUrl');
+  }
+  Future<List<PostModel>> getPosts({bool asVisitor = false, int? page, double? lat, double? lng}) async {
+    const key='feed.public.v7.$baseUrl';
+    final epoch=_publicEpoch;
+    final publicPage=asVisitor && page==0 && lat==null && lng==null;
+    List<dynamic> rows;
+    try {
+      final response=await _dio.get('/posts',queryParameters:page==null?null:{
+        'page':page,if(lat!=null && lng!=null)...{'lat':lat,'lng':lng}},
+        options:asVisitor?authRequestOptions():null);
+      rows=response.data as List;
+      if(page!=null) offlineFeed=false;
+      if(publicPage && epoch==_publicEpoch) {
+        try { await (await SharedPreferences.getInstance()).setString(key,jsonEncode({'saved':DateTime.now().millisecondsSinceEpoch,'rows':rows})); }
+        catch(_) { /* Cache opcional */ }
+      }
+    } on DioException catch(err) {
+      if(!publicPage || err.response!=null) rethrow;
+      final raw=(await SharedPreferences.getInstance()).getString(key);
+      if(raw==null)rethrow;
+      final snapshot=jsonDecode(raw);
+      final elapsed=DateTime.now().millisecondsSinceEpoch-(snapshot['saved'] as int);
+      if(elapsed<0 || elapsed>=const Duration(hours:1).inMilliseconds||epoch!=_publicEpoch){
+        await invalidatePublicFeed();
+        rethrow;
+      }
+      offlineFeed=true;
+      rows=snapshot['rows'] as List;
+    }
+    return rows.map((e)=>PostModel.fromJson(Map<String,dynamic>.from(e))).toList();
   }
 
   Future<List<PostModel>> getUserPosts(String userId) async {
@@ -120,8 +161,9 @@ class ApiService {
     await _dio.post('/posts/$postId/like');
   }
 
-  Future<List<CommentModel>> getComments(String postId) async {
-    final response = await _dio.get('/posts/$postId/comments');
+  Future<List<CommentModel>> getComments(String postId, {bool asVisitor = false}) async {
+    final response = await _dio.get('/posts/$postId/comments',
+        options: asVisitor ? authRequestOptions() : null);
     final list = response.data as List;
     return list.map((e) => CommentModel.fromJson(Map<String, dynamic>.from(e))).toList();
   }
@@ -133,8 +175,28 @@ class ApiService {
   // ===========================================================================
   // 2. RESTAURANTES & MENÚ
   // ===========================================================================
-  Future<List<RestaurantModel>> getRestaurants() async {
-    final response = await _dio.get('/restaurants');
+  Future<List<String>> favorites() async =>
+      List<String>.from((await _dio.get('/favorites')).data as List);
+
+  Future<void> favorite(String id, bool save) async {
+    if (save) {
+      await _dio.put('/favorites/$id');
+    } else {
+      await _dio.delete('/favorites/$id');
+    }
+  }
+
+  Future<List<Map<String,dynamic>>> promotions(String id) async =>
+      List<Map<String,dynamic>>.from((await _dio.get('/restaurants/$id/promotions',
+          options: authRequestOptions())).data as List);
+
+  Future<void> report(String type, String id, String reason, [String? detail]) async {
+    await _dio.post('/reports', data: {'type':type,'id':id,'reason':reason,'detail':detail});
+  }
+
+  Future<List<RestaurantModel>> getRestaurants({bool asVisitor = false}) async {
+    final response = await _dio.get('/restaurants',
+        options: asVisitor ? authRequestOptions() : null);
     final list = response.data as List;
     return list.map((e) => RestaurantModel.fromJson(Map<String, dynamic>.from(e))).toList();
   }
@@ -147,8 +209,9 @@ class ApiService {
     await _dio.put('/restaurants/$id/status', data: {'status': status, 'estado': status});
   }
 
-  Future<List<MenuItemModel>> getMenu(String restaurantId) async {
-    final response = await _dio.get('/restaurants/$restaurantId/menu');
+  Future<List<MenuItemModel>> getMenu(String restaurantId, {bool asVisitor = false}) async {
+    final response = await _dio.get('/restaurants/$restaurantId/menu',
+        options: asVisitor ? authRequestOptions() : null);
     final list = response.data as List;
     return list.map((e) => MenuItemModel.fromJson(Map<String, dynamic>.from(e))).toList();
   }

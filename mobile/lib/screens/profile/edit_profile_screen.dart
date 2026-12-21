@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
@@ -28,6 +29,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   late TextEditingController _phoneController;
 
   XFile? _avatarFile;
+  Uint8List? _avatarPreview;
   String? _avatarUrl;
   bool _loading = false;
 
@@ -42,12 +44,28 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     _usernameController = TextEditingController(text: user?.username ?? '');
     _phoneController = TextEditingController(text: user?.phone ?? '');
     _avatarUrl = user?.avatarUrl;
+    _privacy();
+  }
+
+  bool? _private;
+  bool _privacyChanged=false;
+  bool _privacyFailed=false;
+  Future<void> _privacy() async{
+    try{
+      final state=(await _apiService.dio.get('/social/privacy')).data;
+      if(mounted)setState((){_private=state['privateAccount'] as bool;_privacyFailed=false;});
+    }catch(_){if(mounted)setState(()=>_privacyFailed=true);}
   }
 
   Future<void> _pickAvatar() async {
-    final picked = await _picker.pickImage(source: ImageSource.gallery, imageQuality: 85);
-    if (picked != null) {
-      setState(() => _avatarFile = picked);
+    try {
+      final picked = await _picker.pickImage(source: ImageSource.gallery, imageQuality: 85, maxWidth: 1600, maxHeight: 1600);
+      if (picked == null) return;
+      if (await picked.length() > 10 * 1024 * 1024) throw StateError('size');
+      final bytes = await picked.readAsBytes();
+      if (mounted) setState(() { _avatarFile = picked; _avatarPreview = bytes; });
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Selecciona una foto JPEG o PNG de hasta 10 MB.')));
     }
   }
 
@@ -93,9 +111,12 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       }
 
       final updateData = {
+        'fullName': _nameController.text.trim(),
+        'username': _usernameController.text.trim(),
         'bio': _bioController.text.trim(),
         'phone': _phoneController.text.trim(),
         'avatarUrl': finalAvatarUrl,
+        if(_privacyChanged && _private!=null)'privateAccount':_private,
       };
 
       final response = await _apiService.dio.put('/users/${user.id}', data: updateData);
@@ -113,7 +134,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       if (mounted) {
         setState(() => _loading = false);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error al actualizar perfil: $e')),
+          const SnackBar(content: Text('No se guardó el perfil. Comprueba el usuario y los datos.')),
         );
       }
     }
@@ -149,6 +170,10 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+                if(_privacyFailed) TextButton(onPressed:_privacy,child:const Text('Reintentar consulta de privacidad')),
+                SwitchListTile(title:const Text('Cuenta privada'),
+                  subtitle:const Text('Los seguidores actuales se conservan. Al volver a pública se cancelan las solicitudes pendientes.'),
+                  value:_private??false,onChanged:_private==null?null:(value)=>setState((){_private=value;_privacyChanged=true;})),
               Center(
                 child: GestureDetector(
                   onTap: _pickAvatar,
@@ -158,7 +183,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                         radius: 46,
                         backgroundColor: AppColors.primary.withValues(alpha: 0.1),
                         backgroundImage: _avatarFile != null
-                            ? NetworkImage(_avatarFile!.path)
+                            ? MemoryImage(_avatarPreview!)
                             : (_avatarUrl != null && _avatarUrl!.isNotEmpty ? NetworkImage(_avatarUrl!) : null),
                         child: (_avatarFile == null && (_avatarUrl == null || _avatarUrl!.isEmpty))
                             ? const Icon(Icons.person, size: 48, color: AppColors.primary)
@@ -182,42 +207,17 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
               ),
               const SizedBox(height: 24),
 
-              Text('Nombre Completo 🔒', style: AppTextStyles.title),
-              const SizedBox(height: 8),
-              TextFormField(
-                controller: _nameController,
-                enabled: false,
-                decoration: InputDecoration(
-                  hintText: 'Tu nombre y apellido',
-                  fillColor: Colors.grey.shade100,
-                  filled: true,
-                  prefixIcon: const Icon(Icons.lock_rounded, color: Colors.grey),
-                  helperText: 'El nombre completo está protegido y no se puede modificar.',
-                  helperStyle: AppTextStyles.caption.copyWith(color: Colors.grey.shade600),
-                ),
-              ),
-              const SizedBox(height: 16),
+              Text('Nombre completo', style: AppTextStyles.title),
+              TextFormField(controller:_nameController,maxLength:100,
+                validator:(v)=>(v??'').trim().isEmpty?'Escribe tu nombre':null),
+              Text('Nombre de usuario',style:AppTextStyles.title),
+              TextFormField(controller:_usernameController,maxLength:50,
+                validator:(v)=>(v??'').trim().length<3?'Mínimo tres caracteres':null),
 
-              Text('Nombre de usuario 🔒', style: AppTextStyles.title),
+              Text('Teléfono de contacto', style: AppTextStyles.title),
               const SizedBox(height: 8),
               TextFormField(
-                controller: _usernameController,
-                enabled: false,
-                decoration: InputDecoration(
-                  hintText: 'usuario',
-                  fillColor: Colors.grey.shade100,
-                  filled: true,
-                  prefixIcon: const Icon(Icons.lock_rounded, color: Colors.grey),
-                  helperText: 'El nombre de usuario (@username) está bloqueado por seguridad.',
-                  helperStyle: AppTextStyles.caption.copyWith(color: Colors.grey.shade600),
-                ),
-              ),
-              const SizedBox(height: 16),
-
-              Text('Teléfono de contacto ✏️', style: AppTextStyles.title),
-              const SizedBox(height: 8),
-              TextFormField(
-                controller: _phoneController,
+                controller: _phoneController, maxLength:20,
                 keyboardType: TextInputType.phone,
                 decoration: const InputDecoration(
                   hintText: 'Ej. +57 300 1234567',
@@ -226,10 +226,10 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
               ),
               const SizedBox(height: 16),
 
-              Text('Biografía ✏️', style: AppTextStyles.title),
+              Text('Biografía', style: AppTextStyles.title),
               const SizedBox(height: 8),
               TextFormField(
-                controller: _bioController,
+                controller: _bioController, maxLength:1000,
                 maxLines: 3,
                 decoration: const InputDecoration(
                   hintText: 'Cuéntale a la comunidad foodie sobre tus gustos culinarios...',

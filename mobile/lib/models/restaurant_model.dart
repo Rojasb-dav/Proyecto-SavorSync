@@ -4,6 +4,8 @@ class RestaurantModel {
   final String description;
   final String address;
   final String category;
+  final int? priceRange;
+  final bool hasLocation;
   final double latitude;
   final double longitude;
   final double ratingAverage;
@@ -23,6 +25,8 @@ class RestaurantModel {
     required this.description,
     required this.address,
     required this.category,
+    this.priceRange,
+    this.hasLocation = true,
     required this.latitude,
     required this.longitude,
     required this.ratingAverage,
@@ -45,20 +49,26 @@ class RestaurantModel {
     final rawAdmins = (json['adminIds'] ?? json['admin_ids']) as List<dynamic>?;
     final List<String> admins = rawAdmins != null ? rawAdmins.map((e) => e.toString()).toList() : [];
 
+    final lat=json['latitude'] ?? json['latitud'];
+    final lng=json['longitude'] ?? json['longitud'];
+    final located=lat is num && lng is num && lat.isFinite && lng.isFinite &&
+        lat.abs()<=90 && lng.abs()<=180 && json['hasLocation']!=false;
     return RestaurantModel(
       id: json['id'] as String? ?? '',
       name: (json['name'] ?? json['nombre']) as String? ?? '',
       description: (json['description'] ?? json['descripcion']) as String? ?? '',
       address: (json['address'] ?? json['direccion']) as String? ?? '',
       category: (json['category'] ?? json['categoria']) as String? ?? 'Gastronomía',
-      latitude: ((json['latitude'] ?? json['latitud']) as num?)?.toDouble() ?? 4.60971,
-      longitude: ((json['longitude'] ?? json['longitud']) as num?)?.toDouble() ?? -74.08175,
+      priceRange: ((json['priceRange'] ?? json['rango_precio']) as num?)?.toInt(),
+      hasLocation: located,
+      latitude: located ? lat.toDouble() : 0,
+      longitude: located ? lng.toDouble() : 0,
       ratingAverage: ((json['ratingAverage'] ?? json['rating_promedio']) as num?)?.toDouble() ?? 0.0,
       reviewsCount: ((json['reviewsCount'] ?? json['total_resenas']) as num?)?.toInt() ?? 0,
       viewsCount: ((json['viewsCount'] ?? json['visitas_perfil']) as num?)?.toInt() ?? 0,
       favoritesCount: ((json['favoritesCount'] ?? json['total_likes']) as num?)?.toInt() ?? 0,
       imageUrl: (json['imageUrl'] ?? json['url'] ?? json['image_url']) as String? ??
-          'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=800&q=80',
+          '',
       phone: (json['phone'] ?? json['telefono']) as String? ?? '',
       ownerId: (json['ownerId'] ?? json['owner_id']) as String? ?? '',
       adminIds: admins,
@@ -72,8 +82,9 @@ class RestaurantModel {
         'description': description,
         'address': address,
         'category': category,
-        'latitude': latitude,
-        'longitude': longitude,
+        'priceRange': priceRange, 'hasLocation':hasLocation,
+      'latitude': hasLocation ? latitude : null,
+        'longitude': hasLocation ? longitude : null,
         'ratingAverage': ratingAverage,
         'reviewsCount': reviewsCount,
         'viewsCount': viewsCount,

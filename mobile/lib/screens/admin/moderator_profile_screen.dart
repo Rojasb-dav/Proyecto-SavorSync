@@ -16,7 +16,7 @@ class ModeratorProfileScreen extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Perfil Institucional - Moderador de Gobierno'),
+        title:const Text('Mi perfil institucional'),
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
@@ -51,12 +51,11 @@ class ModeratorProfileScreen extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
+                  Wrap(
                           children: [
                             Text(user?.fullName ?? 'Moderador Oficial', style: AppTextStyles.headline.copyWith(fontSize: 22)),
                             const SizedBox(width: 10),
-                            const Chip(
-                              label: Text('MODERADOR SMM 🛡️', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11)),
+                    Chip(label:Text(user?.role=='admin_sistema'?'Administrador del sistema':'Moderador',style:const TextStyle(color:Colors.white)),
                               backgroundColor: Colors.purple,
                             ),
                           ],
@@ -81,11 +80,7 @@ class ModeratorProfileScreen extends StatelessWidget {
             const SizedBox(height: 12),
             Row(
               children: [
-                Expanded(child: _metricCard('Estado del Sistema', '100% Online', Icons.cloud_done_rounded, Colors.green)),
-                const SizedBox(width: 16),
-                Expanded(child: _metricCard('BD Relacional', 'MySQL 8.0 Aiven', Icons.storage_rounded, Colors.blue)),
-                const SizedBox(width: 16),
-                Expanded(child: _metricCard('Nivel de Acceso', 'Gobierno Total', Icons.verified_user_rounded, Colors.purple)),
+              Expanded(child:_metricCard('Perfil',user?.role??'—',Icons.verified_user_rounded,Colors.purple)),
               ],
             ),
             const SizedBox(height: 24),
@@ -106,7 +101,7 @@ class ModeratorProfileScreen extends StatelessWidget {
                   ListTile(
                     leading: const Icon(Icons.badge_rounded, color: AppColors.primary),
                     title: const Text('Identificador de Empleado'),
-                    subtitle: Text(user?.id ?? 'UUID-MODERADOR'),
+                    subtitle: Text(user?.id ?? '—'),
                   ),
                   const Divider(),
                   ListTile(

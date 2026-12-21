@@ -24,25 +24,54 @@ public class RestaurantController {
 
     private final RestaurantRepository restaurantRepository;
     private final MenuItemRepository menuItemRepository;
+    private final co.edu.umb.foodies.backend.service.CloudinaryAssetRegistry assets;
+
+    private void attach(Restaurant r,String url) {
+        if (url!=null && (url.length()>500 || !assets.attachIfOwned("client",r.getOwnerId(),url,"restaurant",r.getId())))
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+    }
+
+    private void validateItem(MenuItem item) {
+        if(item.getName()==null || item.getName().isBlank() || item.getName().length()>100 ||
+           item.getPrice()==null || item.getPrice().signum()<0 || item.getPrice().scale()>2 ||
+           item.getPrice().precision()-item.getPrice().scale()>8 || item.getCategory()!=null && item.getCategory().length()>50)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+    }
     private final UserRepository userRepository;
+    private final co.edu.umb.foodies.backend.service.DeliveryEvents delivery;
+    private final org.springframework.jdbc.core.JdbcTemplate db;
 
     @GetMapping
     public ResponseEntity<List<Restaurant>> getAllRestaurants(HttpServletRequest request) {
         if (request.isUserInRole("MODERADOR") || request.isUserInRole("ADMIN_SISTEMA")) {
-            return ResponseEntity.ok(restaurantRepository.findAll().stream().filter(r -> r.getDeactivatedAt() == null).toList());
+            return ResponseEntity.ok(withReviews(restaurantRepository.findAll().stream().filter(r -> r.getDeactivatedAt() == null).toList()));
         }
         if (request.isUserInRole("RESTAURANT_ADMIN")) {
-            return ResponseEntity.ok(restaurantRepository.findByStatusOrOwnerId(
+            return ResponseEntity.ok(withReviews(restaurantRepository.findByStatusOrOwnerId(
                     Restaurant.RestaurantStatus.activo, request.getUserPrincipal().getName())
-                    .stream().filter(r -> r.getDeactivatedAt() == null).toList());
+                    .stream().filter(r -> r.getDeactivatedAt() == null).toList()));
         }
-        return ResponseEntity.ok(restaurantRepository.findByStatus(Restaurant.RestaurantStatus.activo));
+        return ResponseEntity.ok(withReviews(restaurantRepository.findByStatus(Restaurant.RestaurantStatus.activo)
+                .stream().filter(r -> r.getDeactivatedAt() == null).toList()));
+    }
+
+    private List<Restaurant> withReviews(List<Restaurant> rows) {
+        if (rows.isEmpty()) return rows;
+        var stats = restaurantRepository.reviewStats(rows.stream().map(Restaurant::getId).toList()).stream()
+                .collect(java.util.stream.Collectors.toMap(RestaurantRepository.ReviewStats::getRestaurantId, s -> s));
+        for (Restaurant row : rows) {
+            var s = stats.get(row.getId());
+            row.setReviewsCount(s == null ? 0 : s.getReviewCount().intValue());
+            row.setRatingAverage(java.math.BigDecimal.valueOf(s == null || s.getMeanRating() == null ? 0 : s.getMeanRating())
+                    .setScale(2, java.math.RoundingMode.HALF_UP));
+        }
+        return rows;
     }
 
     @GetMapping("/{id}")
     public ResponseEntity<Restaurant> getRestaurantById(@PathVariable String id, HttpServletRequest request) {
         return restaurantRepository.findById(id).filter(restaurant -> canView(restaurant, request))
-                .map(ResponseEntity::ok)
+                .map(r -> ResponseEntity.ok(withReviews(List.of(r)).get(0)))
                 .orElse(ResponseEntity.notFound().build());
     }
 
@@ -56,13 +85,24 @@ public class RestaurantController {
         requireRestaurantFields(restaurant);
         restaurant.setRatingAverage(null);
         restaurant.setReviewsCount(null);
-        return ResponseEntity.status(HttpStatus.CREATED).body(restaurantRepository.save(restaurant));
+        var saved=restaurantRepository.saveAndFlush(restaurant);
+        attach(saved,saved.getImageUrl());
+        db.update("""
+            INSERT INTO notificaciones_empleado(id,empleado_id,tipo,titulo,mensaje,canal,recurso,recurso_id)
+            SELECT UUID(),id,'nuevo_restaurante','Nuevo establecimiento','Revisa la bandeja de aprobación','in_app','restaurant',?
+            FROM empleados WHERE is_active AND email_verified
+            """,saved.getId());
+        return ResponseEntity.status(HttpStatus.CREATED).body(saved);
     }
 
     @Transactional
     @PutMapping("/{id}")
     public ResponseEntity<Restaurant> updateRestaurant(@PathVariable String id, @RequestBody Restaurant body, HttpServletRequest request) {
         Restaurant r = requireEditableRestaurant(id, request);
+        if (body.getImageUrl()!=null && !body.getImageUrl().equals(r.getImageUrl())) {
+            attach(r,body.getImageUrl());
+            r.setImageUrl(body.getImageUrl());
+        }
         if (body.getName() != null) r.setName(body.getName());
         if (body.getDescription() != null) r.setDescription(body.getDescription());
         if (body.getAddress() != null) r.setAddress(body.getAddress());
@@ -94,6 +134,10 @@ public class RestaurantController {
         }
         Restaurant restaurant = lockRestaurant(id);
         requireNotDeactivated(restaurant);
+        if(status!=restaurant.getStatus() && status==Restaurant.RestaurantStatus.activo)
+            delivery.queue(co.edu.umb.foodies.backend.service.DeliveryEvents.Kind.APPROVAL,restaurant.getOwnerId(),id);
+        if(status!=restaurant.getStatus() && status==Restaurant.RestaurantStatus.activo)
+            db.update("INSERT INTO notificaciones_cliente(id,cliente_id,tipo,titulo,canal,recurso,recurso_id) VALUES(UUID(),?,'promocion','Establecimiento aprobado','in_app','approval',?)",restaurant.getOwnerId(),id);
         restaurant.setStatus(status);
         if (status == Restaurant.RestaurantStatus.activo) {
             restaurant.setApprovedBy(request.getUserPrincipal().getName());
@@ -122,16 +166,21 @@ public class RestaurantController {
 
     @GetMapping("/{id}/menu")
     public ResponseEntity<List<MenuItem>> getMenu(@PathVariable String id, HttpServletRequest request) {
-        restaurantRepository.findById(id).filter(r -> canView(r, request))
+        Restaurant restaurant = restaurantRepository.findById(id).filter(r -> canView(r, request))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Restaurante no encontrado"));
-        return ResponseEntity.ok(menuItemRepository.findByRestaurantId(id));
+        var items = menuItemRepository.findByRestaurantId(id);
+        if (isOwner(restaurant,request) || request.isUserInRole("ADMIN_SISTEMA") || request.isUserInRole("MODERADOR"))
+            return ResponseEntity.ok(items);
+        return ResponseEntity.ok(items.stream().filter(item -> Boolean.TRUE.equals(item.getIsAvailable())).toList());
     }
 
     @Transactional
     @PostMapping("/{id}/menu")
     public ResponseEntity<MenuItem> createMenuItem(@PathVariable String id, @RequestBody MenuItem item,
                                                    HttpServletRequest request) {
-        requireEditableRestaurant(id, request);
+        Restaurant restaurant=requireEditableRestaurant(id, request);
+        validateItem(item);
+        attach(restaurant,item.getImageUrl());
         item.setId(null);
         item.setCreatedAt(null);
         item.setRestaurantId(id);
@@ -141,7 +190,7 @@ public class RestaurantController {
     @Transactional
     @PutMapping("/{id}/menu/{itemId}")
     public ResponseEntity<MenuItem> updateMenuItem(@PathVariable String id, @PathVariable String itemId, @RequestBody MenuItem body, HttpServletRequest request) {
-        requireEditableRestaurant(id, request);
+        Restaurant restaurant=requireEditableRestaurant(id, request);
         return menuItemRepository.findById(itemId).filter(item -> item.getRestaurantId().equals(id)).map(item -> {
             if (body.getName() != null) item.setName(body.getName());
             if (body.getDescription() != null) item.setDescription(body.getDescription());
@@ -149,6 +198,11 @@ public class RestaurantController {
             if (body.getPrice() != null) item.setPrice(body.getPrice());
             if (body.getIsAvailable() != null) item.setIsAvailable(body.getIsAvailable());
             if (body.getOrder() != null) item.setOrder(body.getOrder());
+            validateItem(item);
+            if(body.getImageUrl()!=null && !body.getImageUrl().equals(item.getImageUrl())) {
+                attach(restaurant,body.getImageUrl());
+                item.setImageUrl(body.getImageUrl());
+            }
             return ResponseEntity.ok(menuItemRepository.save(item));
         }).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Plato no encontrado"));
     }

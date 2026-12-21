@@ -16,6 +16,7 @@ import java.time.LocalDateTime;
 public class CommentDTO {
     private String id;
     private String postId;
+    private String parentId;
     private String authorId;
     private String authorName;
     private String authorAvatarUrl;
@@ -27,6 +28,7 @@ public class CommentDTO {
         return CommentDTO.builder()
                 .id(comment.getId())
                 .postId(comment.getPostId())
+                .parentId(comment.getParentId())
                 .authorId(comment.getClienteId() != null ? comment.getClienteId() : "")
                 .authorName(user != null && user.getUsername() != null ? user.getUsername() : "Usuario")
                 .authorAvatarUrl(user != null ? user.getAvatarUrl() : null)

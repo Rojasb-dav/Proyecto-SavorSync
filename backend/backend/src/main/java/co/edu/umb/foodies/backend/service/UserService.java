@@ -78,7 +78,11 @@ public class UserService {
             identities.updateUsername("client", targetId, username);
             user.setUsername(username);
         }
-
+        if (req.getPrivateAccount() != null && user.isPrivateAccount() != req.getPrivateAccount()) {
+            requireFoodie(user);
+            user.setPrivateAccount(req.getPrivateAccount());
+            if (!user.isPrivateAccount()) follows.dismissIncoming(targetId);
+        }
         return UserResponse.fromSelf(userRepository.save(user));
     }
 
@@ -156,11 +160,24 @@ public class UserService {
 
         if (follows.findPairForUpdate(follower.getId(), followed.getId()).isPresent()) return;
 
+        if (!Boolean.TRUE.equals(followed.getEmailVerified())) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        if (followed.isPrivateAccount()) {
+            // Both accounts are locked before inspecting or creating the request.
+            if (follows.pending(followerId, followingId) != 0) return;
+            follows.request(followerId, followingId);
+            notificationRepository.save(Notification.builder().clienteId(followingId)
+                    .type(Notification.NotificationType.seguidor).resource("profile").resourceId(followerId)
+                    .title("Solicitud de seguimiento")
+                    .body("@" + follower.getUsername() + " solicitó seguirte. Consulta tus solicitudes pendientes.")
+                    .build());
+            return;
+        }
+        follows.cancel(followerId, followingId);
         follows.save(new Follow(follower, followed));
         notificationRepository.save(Notification.builder()
                 .id(UUID.randomUUID().toString())
                 .clienteId(followed.getId())
-                .type(Notification.NotificationType.seguidor)
+                .type(Notification.NotificationType.seguidor).resource("profile").resourceId(followerId)
                 .title("¡Tienes un nuevo seguidor! 👥")
                 .body("@" + follower.getUsername() + " ha comenzado a seguirte en SavorSync.")
                 .read(false)
@@ -178,8 +195,11 @@ public class UserService {
 
     @Transactional
     public void unfollow(String followerId, String followingId) {
+        if (followingId == null || followingId.equalsIgnoreCase(followerId))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         User follower = lockActiveUser(followerId);
         requireFoodie(follower);
+        follows.cancel(followerId, followingId);
         follows.deletePair(follower.getId(), followingId);
     }
 

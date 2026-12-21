@@ -1,9 +1,10 @@
+import 'dart:convert';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_rating_bar/flutter_rating_bar.dart';
 import 'package:provider/provider.dart';
-import 'package:shimmer/shimmer.dart';
+
 
 import '../core/constants/colors.dart';
 import '../core/constants/text_styles.dart';
@@ -12,11 +13,14 @@ import '../models/post_model.dart';
 import '../providers/auth_provider.dart';
 import '../screens/profile/profile_screen.dart';
 import 'comments_modal.dart';
+import '../screens/posts/create_post_screen.dart';
 
 class PostCard extends StatefulWidget {
   final PostModel post;
   final VoidCallback? onDeleted;
-  const PostCard({super.key, required this.post, this.onDeleted});
+  final bool asVisitor;
+
+  const PostCard({super.key, required this.post, this.onDeleted, this.asVisitor = false});
 
   @override
   State<PostCard> createState() => _PostCardState();
@@ -31,7 +35,7 @@ class _PostCardState extends State<PostCard> {
   @override
   void didUpdateWidget(covariant PostCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.post.id != widget.post.id) {
+    if (oldWidget.post != widget.post) {
       _post = widget.post;
     }
   }
@@ -45,6 +49,9 @@ class _PostCardState extends State<PostCard> {
       return;
     }
 
+    if (_liking) return;
+    _liking = true;
+    final previous = _post;
     final newLiked = !_post.likedByMe;
     final newCount = newLiked ? _post.likesCount + 1 : _post.likesCount - 1;
 
@@ -65,15 +72,76 @@ class _PostCardState extends State<PostCard> {
     try {
       await _apiService.toggleLikePost(_post.id);
     } catch (e) {
-      debugPrint('Error al guardar me gusta: $e');
+      if (mounted) {
+        setState(()=>_post = previous);
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('No se pudo guardar el cambio.')));
+      }
+    } finally {
+      _liking = false;
     }
   }
 
-  Future<void> _toggleSave() async {
-    final newSaved = !_post.savedByMe;
-    setState(() {
-      _post = _post.copyWith(savedByMe: newSaved);
-    });
+  bool _liking = false;
+
+  Future<void> _manage(String action) async {
+    final path = '/posts/${_post.id}';
+    if(action=='history'){
+      try{
+        final rows=(await _apiService.dio.get('/social/revisions/${_post.id}')).data as List;
+        if(!mounted)return;
+        await showModalBottomSheet<void>(context:context,builder:(_)=>SafeArea(child:ListView(children:[
+          const ListTile(title:Text('Versiones anteriores')),
+          if(rows.isEmpty) const ListTile(title:Text('Aún no hay cambios')),
+          for(final r in rows) ListTile(title:Text(r['contenido']),subtitle:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Text('${r["fecha"]} · ${r["calificacion"] ?? "—"} de 5'),
+            Wrap(children:[for(final f in jsonDecode(r['fotos'])) Image.network(f['url'],width:56,height:56,errorBuilder:(_,__,___)=>const Icon(Icons.broken_image_outlined))])
+          ]))
+        ])));
+      }catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Historial no disponible.')));}
+      return;
+    }
+    if (action=='edit') {
+      final changed = await Navigator.push<bool>(context, MaterialPageRoute(builder:(_)=>CreatePostScreen(original:_post)));
+      if(mounted && changed==true) widget.onDeleted?.call();
+      return;
+    }
+    String value = '';
+    final accepted = await showDialog<bool>(context: context, builder:(dialog)=>AlertDialog(
+      title: Text(switch(action) {
+        'public'=>'¿Volver a mostrar la publicación?', 'delete'=>'¿Eliminar la publicación?', 'report'=>'Reportar publicación',
+        'publicada'=>'¿Publicar el borrador?', _=>'¿Ocultar la publicación?',
+      }),
+      content: action=='publicada' ? SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+        Text(_post.restaurantName),Text('${_post.rating} de 5'),Text(_post.content),
+        for(final url in _post.imageUrls)Image.network(url,height:120,errorBuilder:(_,__,___)=>const Icon(Icons.broken_image)),
+      ])) : action=='report' ? TextFormField(
+        initialValue:value, maxLength:100, maxLines:3,
+        decoration:const InputDecoration(labelText:'Motivo'),
+        onChanged:(text)=>value=text.trim()) : null,
+      actions:[
+        TextButton(onPressed:()=>Navigator.pop(dialog,false),child:const Text('Cancelar')),
+        FilledButton(onPressed:(){
+          if (action=='report' && value.isEmpty) return;
+          Navigator.pop(dialog,true);
+        },child:const Text('Confirmar')),
+      ],
+    ));
+    if (accepted!=true || !mounted) return;
+    try {
+      if (action=='report') {
+        await _apiService.report('publicacion',_post.id,value);
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Reporte registrado')));
+        return;
+      }
+      if (action=='delete') {
+        await _apiService.deletePost(_post.id);
+      } else {
+        await _apiService.dio.put(path,data:{'status':action=='public'?'publicada':action});
+      }
+      if (mounted) widget.onDeleted?.call();
+    } catch (_) {
+      if(mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('No se pudo completar la operación. Comprueba los permisos y el plazo de edición.')));
+    }
   }
 
   void _openComments() {
@@ -81,12 +149,12 @@ class _PostCardState extends State<PostCard> {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => CommentsModal(postId: _post.id),
+      builder: (_) => CommentsModal(postId: _post.id, asVisitor: widget.asVisitor, onCount:(n){if(mounted)setState(()=>_post=_post.copyWith(commentsCount:n));}),
     );
   }
 
   String _buildInstagramLikesText() {
-    if (_post.likesCount == 0) return 'Sé el primero en dar me gusta';
+    if (_post.likesCount == 0) return widget.asVisitor ? '0 Me gusta' : 'Sé el primero en dar me gusta';
     if (_post.likedByMe) {
       if (_post.likesCount == 1) return 'Les gusta a ti';
       return 'Les gusta a ti y a ${_post.likesCount - 1} personas más';
@@ -97,7 +165,7 @@ class _PostCardState extends State<PostCard> {
   }
 
   void _navigateToProfile() {
-    if (_post.userId.isEmpty) return;
+    if (widget.asVisitor || _post.userId.isEmpty) return;
     Navigator.push(
       context,
       MaterialPageRoute(
@@ -109,6 +177,7 @@ class _PostCardState extends State<PostCard> {
   @override
   Widget build(BuildContext context) {
     final auth = context.read<AuthProvider>();
+    final photos = _post.imageUrls.isNotEmpty ? _post.imageUrls : [if(_post.imageUrl.isNotEmpty) _post.imageUrl];
     final isMe = auth.user?.id == _post.userId;
     final cleanUsername = _post.username.replaceAll('@', '');
 
@@ -149,39 +218,30 @@ class _PostCardState extends State<PostCard> {
             ),
             title: GestureDetector(
               onTap: _navigateToProfile,
-              child: Text(_post.fullName.isNotEmpty ? _post.fullName : cleanUsername, style: AppTextStyles.username),
+              child: Text(_post.fullName.isNotEmpty ? _post.fullName : cleanUsername, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppTextStyles.username),
             ),
             subtitle: GestureDetector(
               onTap: _navigateToProfile,
-              child: Text('@$cleanUsername', style: AppTextStyles.caption),
+              child: Text('@$cleanUsername', maxLines:1, overflow:TextOverflow.ellipsis, style: AppTextStyles.caption),
             ),
-            trailing: PopupMenuButton<String>(
-              icon: const Icon(Icons.more_horiz_rounded),
-              onSelected: (val) async {
-                if (val == 'delete') {
-                  try {
-                    await _apiService.deletePost(_post.id);
-                    widget.onDeleted?.call();
-                  } catch (_) {}
-                }
-              },
-              itemBuilder: (ctx) => [
-                if (isMe)
-                  const PopupMenuItem(
-                    value: 'delete',
-                    child: Row(
-                      children: [
-                        Icon(Icons.delete_outline_rounded, color: Colors.red, size: 20),
-                        SizedBox(width: 8),
-                        Text('Eliminar', style: TextStyle(color: Colors.red)),
-                      ],
-                    ),
-                  ),
+            trailing: widget.asVisitor ? null : PopupMenuButton<String>(
+              onSelected: _manage,
+              itemBuilder: (_) => [
+                if (!isMe) const PopupMenuItem(value:'report',child:Text('Reportar')),
+                if (isMe) ...[
+                  if (_post.status=='borrador'||(_post.status=='publicada' && DateTime.now().isBefore(_post.createdAt.add(const Duration(hours:24)))))
+                    const PopupMenuItem(value:'edit',child:Text('Editar')),
+                  if (_post.status=='borrador') const PopupMenuItem(value:'publicada',child:Text('Publicar')),
+                  if (_post.status=='publicada' && _post.isPublic) const PopupMenuItem(value:'oculta',child:Text('Ocultar')),
+                  if (_post.status=='publicada' && !_post.isPublic) const PopupMenuItem(value:'public',child:Text('Mostrar de nuevo')),
+                    const PopupMenuItem(value:'history',child:Text('Ver historial')),
+                  const PopupMenuItem(value:'delete',child:Text('Eliminar')),
+                ],
               ],
             ),
           ),
           GestureDetector(
-            onDoubleTap: _toggleLike,
+            onDoubleTap: widget.asVisitor ? null : _toggleLike,
             child: Stack(
               alignment: Alignment.center,
               children: [
@@ -189,20 +249,12 @@ class _PostCardState extends State<PostCard> {
                   child: SizedBox(
                     width: double.infinity,
                     height: 250,
-                    child: CachedNetworkImage(
-                      imageUrl: _post.imageUrl,
-                      fit: BoxFit.cover,
-                      placeholder: (_, __) => Shimmer.fromColors(
-                        baseColor: const Color(0xFFEEEEEE),
-                        highlightColor: const Color(0xFFF8F8F8),
-                        child: Container(color: Colors.white),
-                      ),
-                      errorWidget: (_, __, ___) => Container(
-                        color: AppColors.background,
-                        child: const Icon(Icons.broken_image_outlined,
-                            color: AppColors.textSecondary, size: 32),
-                      ),
-                    ),
+                    child: photos.isEmpty ? const Center(child:Text('Reseña sin fotografía')) :
+                      PageView.builder(itemCount:photos.length,itemBuilder:(_,i)=>Stack(fit:StackFit.expand,children:[
+                        CachedNetworkImage(imageUrl:photos[i],fit:BoxFit.cover,
+                          errorWidget:(_,__,___)=>const Center(child:Text('Fotografía no disponible'))),
+                        if(photos.length>1) Positioned(right:12,top:12,child:Chip(label:Text('${i+1}/${photos.length}'))),
+                      ])),
                   ),
                 ),
                 Positioned.fill(
@@ -278,7 +330,7 @@ class _PostCardState extends State<PostCard> {
               children: [
                 Row(
                   children: [
-                    _IconAction(
+                    if (!widget.asVisitor) _IconAction(
                       icon: _post.likedByMe
                           ? Icons.favorite_rounded
                           : Icons.favorite_border_rounded,
@@ -293,13 +345,7 @@ class _PostCardState extends State<PostCard> {
                     const SizedBox(width: 6),
                     Text('${_post.commentsCount}', style: AppTextStyles.caption),
                     const Spacer(),
-                    _IconAction(
-                      icon: _post.savedByMe
-                          ? Icons.bookmark_rounded
-                          : Icons.bookmark_border_rounded,
-                      color: _post.savedByMe ? AppColors.accent : AppColors.secondary,
-                      onTap: _toggleSave,
-                    ),
+                    if (isMe && !_post.isPublic) Text(_post.status=='publicada'?'Oculta':_post.status),
                   ],
                 ),
                 const SizedBox(height: 6),

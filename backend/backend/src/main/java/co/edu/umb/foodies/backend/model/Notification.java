@@ -56,6 +56,17 @@ public class Notification {
     @Column(name = "mensaje", columnDefinition = "TEXT", nullable = false)
     private String body;
 
+    @Column(name="evento", insertable=false, updatable=false)
+    @JsonProperty(access=JsonProperty.Access.READ_ONLY)
+    private String eventId;
+    @Column(name="recurso") @JsonProperty(access=JsonProperty.Access.READ_ONLY)
+    private String resource;
+    @Column(name="recurso_id") @JsonProperty(access=JsonProperty.Access.READ_ONLY)
+    private String resourceId;
+    @Column(name="archivada", insertable=false, updatable=false)
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private boolean archived;
+
     @JsonProperty("read")
     @JsonAlias({"leida", "read"})
     @Column(name = "leida", nullable = false)

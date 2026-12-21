@@ -1,0 +1,31 @@
+gradle.projectsEvaluated {
+    def project = gradle.rootProject
+    def sourceSets = project.extensions.getByType(org.gradle.api.tasks.SourceSetContainer)
+    def buildDir = project.layout.buildDirectory
+    def runtimeOutput = buildDir.dir('demo4-runtime')
+    project.tasks.register('compileV36D3ARunner', JavaCompile) {
+        dependsOn project.tasks.named('testClasses')
+        source project.file('src/test/sh/ReferenceLauncher.java')
+        classpath = sourceSets.test.runtimeClasspath
+        destinationDirectory = buildDir.dir('v36d3a-launcher')
+        javaCompiler = project.javaToolchains.compilerFor(project.java.toolchain)
+        options.release = 17
+    }
+
+    project.tasks.register('stageV36D3ARunner') {
+        dependsOn 'compileV36D3ARunner'
+        doLast {
+            def classes = sourceSets.main.output.files + sourceSets.test.output.files +
+                    [buildDir.dir('v36d3a-launcher').get().asFile]
+            project.sync {
+                into runtimeOutput.get().asFile
+                from(classes) {
+                    into 'classes'
+                }
+                from(sourceSets.test.runtimeClasspath.files.findAll { it.isFile() }) {
+                    into 'lib'
+                }
+            }
+        }
+    }
+}

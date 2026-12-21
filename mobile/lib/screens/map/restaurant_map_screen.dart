@@ -22,6 +22,10 @@ class RestaurantMapScreen extends StatefulWidget {
 class _RestaurantMapScreenState extends State<RestaurantMapScreen> {
   RestaurantModel? _selectedRestaurant;
   Position? _currentPosition;
+  String? _locationIssue;
+  void _explain(String text) {
+    if(mounted)setState(()=>_locationIssue=text);
+  }
   static const LatLng _bogotaCenter = LatLng(4.6533, -74.0621);
   final ApiService _apiService = ApiService();
   final MapController _mapController = MapController();
@@ -35,23 +39,23 @@ class _RestaurantMapScreenState extends State<RestaurantMapScreen> {
   Future<void> _initUserLocation() async {
     try {
       bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
-      if (!serviceEnabled) return;
+      if (!serviceEnabled) { _explain('GPS apagado. Puedes consultar el mapa sin ubicación.');return; }
 
       LocationPermission permission = await Geolocator.checkPermission();
       if (permission == LocationPermission.denied) {
         permission = await Geolocator.requestPermission();
-        if (permission == LocationPermission.denied) return;
+        if (permission == LocationPermission.denied) { _explain('Ubicación denegada. Distancias no disponibles.');return; }
       }
-      if (permission == LocationPermission.deniedForever) return;
+      if (permission == LocationPermission.deniedForever) { _explain('Sin permiso de ubicación.');return; }
 
-      final pos = await Geolocator.getCurrentPosition();
+      final pos = await Geolocator.getCurrentPosition(locationSettings:const LocationSettings(timeLimit:Duration(seconds:10)));
       if (mounted) {
-        setState(() => _currentPosition = pos);
+        setState(() { _currentPosition = pos; _locationIssue=null; });
         final userLatLng = LatLng(pos.latitude, pos.longitude);
         _mapController.move(userLatLng, 14.5);
       }
     } catch (e) {
-      debugPrint('Error obteniendo ubicación GPS: $e');
+      _explain('No se pudo obtener la ubicación.');
     }
   }
 
@@ -64,8 +68,9 @@ class _RestaurantMapScreenState extends State<RestaurantMapScreen> {
   }
 
   String _calculateDistanceStr(RestaurantModel r) {
-    final userLat = _currentPosition?.latitude ?? _bogotaCenter.latitude;
-    final userLng = _currentPosition?.longitude ?? _bogotaCenter.longitude;
+    if (_currentPosition == null || !r.hasLocation) return 'Sin distancia';
+    final userLat = _currentPosition!.latitude;
+    final userLng = _currentPosition!.longitude;
 
     final meters = Geolocator.distanceBetween(
       userLat,
@@ -108,7 +113,9 @@ class _RestaurantMapScreenState extends State<RestaurantMapScreen> {
       body: FutureBuilder<List<RestaurantModel>>(
         future: _apiService.getRestaurants(),
         builder: (context, snapshot) {
-          final restaurants = snapshot.data ?? [];
+          if(snapshot.hasError){return Center(child:TextButton(
+            onPressed:()=>setState((){}),child:const Text('Sin conexión al catálogo · Reintentar')));}
+          final restaurants = snapshot.data?.where((r)=>r.hasLocation).toList() ?? <RestaurantModel>[];
 
           final restMarkers = restaurants.map((r) {
             return Marker(
@@ -176,7 +183,7 @@ class _RestaurantMapScreenState extends State<RestaurantMapScreen> {
                   },
                 ),
                 children: [
-                  TileLayer(
+                  if (const bool.fromEnvironment('LOCAL_DEMO') == false) TileLayer(
                     urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                     userAgentPackageName: 'co.edu.umb.savorsync',
                   ),
@@ -194,6 +201,10 @@ class _RestaurantMapScreenState extends State<RestaurantMapScreen> {
                 ],
               ),
 
+              if(const bool.fromEnvironment('LOCAL_DEMO'))const Positioned(
+                left:12,top:86,child:Material(child:Text('Mapa local · fondo sin conexión'))),
+              if(_locationIssue!=null)Positioned(bottom:12,left:8,right:80,
+                child:Material(child:TextButton(onPressed:_initUserLocation,child:Text('$_locationIssue Reintentar')))),
               // Barra superior
               SafeArea(
                 child: Padding(
@@ -229,7 +240,7 @@ class _RestaurantMapScreenState extends State<RestaurantMapScreen> {
                                 const Icon(Icons.gps_fixed_rounded, size: 14, color: Colors.blue),
                                 const SizedBox(width: 6),
                                 Text(
-                                  _currentPosition != null ? 'Mi Ubicación GPS 📍' : 'Obteniendo GPS...',
+                                  _currentPosition != null ? 'Mi Ubicación GPS' : 'Obteniendo GPS...',
                                   style: const TextStyle(color: Colors.blue, fontWeight: FontWeight.bold, fontSize: 11),
                                 ),
                               ],

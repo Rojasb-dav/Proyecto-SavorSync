@@ -17,9 +17,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.LocalTime;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -33,6 +31,7 @@ public class ReservationService {
     private final UserRepository userRepository;
     private final RestaurantScheduleRepository restaurantScheduleRepository;
     private final NotificationRepository notificationRepository;
+    private final DeliveryEvents delivery;
 
     @Transactional(readOnly = true)
     public List<ReservationDTO> getClientReservations(String clientId) {
@@ -73,16 +72,8 @@ public class ReservationService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "El restaurante no está activo para recibir reservas");
         }
 
-        if (reservation.getFechaReserva() == null || reservation.getFechaReserva().isBefore(LocalDate.now())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La fecha de reserva debe ser igual o posterior a hoy");
-        }
-
-        if (reservation.getHoraReserva() == null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Hora de reserva no especificada");
-        }
-
-        if (reservation.getFechaReserva().equals(LocalDate.now()) && reservation.getHoraReserva().isBefore(LocalTime.now())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La hora de la reserva ya pasó");
+        if (reservation.getFechaReserva()==null || reservation.getHoraReserva()==null || !future(reservation)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Selecciona una fecha y hora futuras");
         }
 
         if (reservation.getNumPersonas() == null || reservation.getNumPersonas() < 1 || reservation.getNumPersonas() > 127) {
@@ -90,7 +81,11 @@ public class ReservationService {
         }
 
         int dayOfWeek = reservation.getFechaReserva().getDayOfWeek().getValue() % 7; // Domingo=0 en el modelo
-        RestaurantSchedule schedule = restaurantScheduleRepository.findByRestaurantIdAndDayOfWeek(restaurant.getId(), dayOfWeek).orElse(null);
+        Integer special=restaurantScheduleRepository.special(restaurant.getId(),reservation.getFechaReserva(),reservation.getHoraReserva());
+        if (Integer.valueOf(0).equals(special))
+            throw new ResponseStatusException(HttpStatus.CONFLICT,"El horario especial no permite esta reserva");
+        RestaurantSchedule schedule = Integer.valueOf(1).equals(special) ? null :
+                restaurantScheduleRepository.findByRestaurantIdAndDayOfWeek(restaurant.getId(), dayOfWeek).orElse(null);
 
         if (schedule != null) {
             if (Boolean.TRUE.equals(schedule.getIsClosed())) {
@@ -110,12 +105,13 @@ public class ReservationService {
         reservation.setCreatedAt(null);
 
         Reservation saved = reservationRepository.save(reservation);
+        delivery.queue(DeliveryEvents.Kind.BOOKING,restaurant.getOwnerId(),saved.getId());
 
         notificationRepository.save(Notification.builder()
                 .id(UUID.randomUUID().toString())
-                .clienteId(restaurant.getOwnerId())
+                .clienteId(restaurant.getOwnerId()).resource("reservation").resourceId(saved.getId())
                 .type(Notification.NotificationType.reserva)
-                .title("¡Nueva solicitud de reserva! 📅")
+                .title("Nueva solicitud de reserva")
                 .body(client.getFullName() + " ha solicitado una mesa para " + saved.getNumPersonas()
                         + " personas el " + saved.getFechaReserva() + " a las " + saved.getHoraReserva())
                 .read(false)
@@ -126,52 +122,54 @@ public class ReservationService {
         return convertToDTO(saved);
     }
 
+    private boolean future(Reservation r) {
+        return r.getFechaReserva().atTime(r.getHoraReserva())
+                .isAfter(LocalDateTime.now(java.time.ZoneId.of("America/Bogota")));
+    }
+
     @Transactional
-    public ReservationDTO updateStatus(String reservationId, Reservation.ReservationStatus newStatus, String ownerId) {
-        if (newStatus == null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Estado inválido");
-        }
-        userRepository.findByIdForUpdate(ownerId)
-                .filter(owner -> owner.getRole() == User.Role.restaurant_admin
-                        && Boolean.TRUE.equals(owner.getIsActive()) && Boolean.TRUE.equals(owner.getEmailVerified()))
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "Propietario no habilitado"));
-        String restaurantId = reservationRepository.findRestaurantId(reservationId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Reserva no encontrada"));
-        Restaurant restaurant = restaurantRepository.findByIdForUpdate(restaurantId)
-                .filter(found -> ownerId.equals(found.getOwnerId()))
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN,
-                        "No puedes gestionar reservas de este restaurante"));
-        if (restaurant.getDeactivatedAt() != null && newStatus != Reservation.ReservationStatus.cancelada
-                && newStatus != Reservation.ReservationStatus.completada) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "El restaurante está desactivado");
-        }
-        Reservation r = reservationRepository.findByIdForUpdate(reservationId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Reserva no encontrada"));
+    public ReservationDTO cancelOwn(String id, String actor) {
+        return change(id, Reservation.ReservationStatus.cancelada, actor, true);
+    }
 
-        // Restringir transiciones inválidas
-        if (r.getEstado() == Reservation.ReservationStatus.completada || r.getEstado() == Reservation.ReservationStatus.cancelada) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "No se puede modificar una reserva que ya está " + r.getEstado());
-        }
+    @Transactional
+    public ReservationDTO updateStatus(String id, Reservation.ReservationStatus next, String actor) {
+        return change(id,next,actor,false);
+    }
 
-        Reservation.ReservationStatus oldStatus = r.getEstado();
-        r.setEstado(newStatus);
-        Reservation saved = reservationRepository.save(r);
-
-        // Notificar al foodie del cambio
-        if (oldStatus != newStatus) {
-            notificationRepository.save(Notification.builder()
-                    .id(UUID.randomUUID().toString())
-                    .clienteId(r.getClienteId())
-                    .type(Notification.NotificationType.reserva)
-                    .title("Estado de reserva actualizado")
-                    .body(restaurant.getName() + " ha marcado tu reserva del " + r.getFechaReserva() + " como " + newStatus)
-                    .read(false)
-                    .channel(Notification.Channel.in_app)
-                    .createdAt(LocalDateTime.now())
-                    .build());
-        }
-
-        return convertToDTO(saved);
+    private ReservationDTO change(String id, Reservation.ReservationStatus next, String actor, boolean customer) {
+        if (next == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Estado inválido");
+        userRepository.findByIdForUpdate(actor)
+                .filter(u -> u.getRole()==(customer ? User.Role.foodie : User.Role.restaurant_admin)
+                        && Boolean.TRUE.equals(u.getIsActive()) && Boolean.TRUE.equals(u.getEmailVerified()))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN));
+        java.util.function.Supplier<ResponseStatusException> missing =
+                () -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Reserva no disponible");
+        String restaurantId = reservationRepository.findRestaurantId(id).orElseThrow(missing);
+        Restaurant restaurant = restaurantRepository.findByIdForUpdate(restaurantId).orElseThrow(missing);
+        Reservation r = reservationRepository.findByIdForUpdate(id).orElseThrow(missing);
+        if (!restaurantId.equals(r.getRestaurantId()) ||
+                !(customer ? actor.equals(r.getClienteId()) : actor.equals(restaurant.getOwnerId()))) throw missing.get();
+        var previous = r.getEstado();
+        boolean pending = previous == Reservation.ReservationStatus.pendiente;
+        boolean confirmed = previous == Reservation.ReservationStatus.confirmada;
+        boolean upcoming = future(r);
+        boolean eligible = switch(next) {
+            case cancelada -> (pending || confirmed) && upcoming;
+            case confirmada -> !customer && pending && upcoming && restaurant.getDeactivatedAt()==null;
+            case completada -> !customer && confirmed && !upcoming;
+            default -> false;
+        };
+        if (!eligible) throw new ResponseStatusException(HttpStatus.CONFLICT, "Estado o plazo de reserva no válido");
+        r.setEstado(next);
+        String recipient = customer ? restaurant.getOwnerId() : r.getClienteId();
+        delivery.queue(DeliveryEvents.Kind.BOOKING,recipient,id);
+        notificationRepository.save(Notification.builder().clienteId(recipient)
+                .resource("reservation").resourceId(id).type(Notification.NotificationType.reserva)
+                .title(customer ? "Reserva cancelada por el comensal" : "Estado de reserva actualizado")
+                .body(restaurant.getName()+" · "+r.getFechaReserva()+" "+r.getHoraReserva()+" · "+next)
+                .build());
+        return convertToDTO(r);
     }
 
     private ReservationDTO convertToDTO(Reservation r) {

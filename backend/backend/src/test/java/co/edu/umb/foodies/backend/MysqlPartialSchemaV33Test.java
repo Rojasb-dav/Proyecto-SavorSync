@@ -207,7 +207,7 @@ class MysqlPartialSchemaV33Test {
         String empty = createSchema("v34_fresh");
         var fresh = Flyway.configure().dataSource(SERVER + empty + OPTIONS, "root", password())
                 .locations("classpath:db/migration").load();
-        assertThat(fresh.migrate().migrationsExecuted).isEqualTo(6);
+        assertThat(fresh.migrate().migrationsExecuted).isEqualTo(9);
         assertThat(fresh.migrate().migrationsExecuted).isZero();
         fresh.validate();
 
@@ -266,7 +266,7 @@ class MysqlPartialSchemaV33Test {
     private static void upgrade(String schema) {
         var flyway = Flyway.configure().dataSource(SERVER + schema + OPTIONS, "root", password())
                 .locations("classpath:db/migration").load();
-        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(1);
+        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(4);
         assertThat(flyway.migrate().migrationsExecuted).isZero();
         flyway.validate();
     }

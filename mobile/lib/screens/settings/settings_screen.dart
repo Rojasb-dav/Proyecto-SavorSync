@@ -5,8 +5,12 @@ import 'package:provider/provider.dart';
 import '../../core/constants/colors.dart';
 import '../../core/constants/text_styles.dart';
 import '../../providers/auth_provider.dart';
+import '../../core/services/api_service.dart';
 import '../../providers/theme_provider.dart';
 import '../auth/login_screen.dart';
+import '../profile/privacy_screen.dart';
+import '../pqrs/create_pqrs_screen.dart';
+import '../notifications/notification_center_screen.dart' show DeliveryPreferences;
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -16,7 +20,6 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  bool _notificationsAllowed = true;
 
   @override
   Widget build(BuildContext context) {
@@ -24,12 +27,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Ajustes y Configuración'),
+        title: const Text('Configuración'),
       ),
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
-          Text('Apariencia y Tema', style: AppTextStyles.title.copyWith(fontSize: 16)),
+          Text('Cuenta',style:AppTextStyles.title.copyWith(fontSize:16)),
+          ListTile(leading:const Icon(Icons.lock_outline),
+            title:const Text('Privacidad y solicitudes'),
+            subtitle:const Text('Gestiona solicitudes. Cambia la visibilidad en Editar perfil.'),
+            onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const PrivacyScreen()))),
+          const SizedBox(height:20),
+          Text('Preferencias de apariencia', style: AppTextStyles.title.copyWith(fontSize: 16)),
           const SizedBox(height: 12),
           Container(
             decoration: BoxDecoration(
@@ -75,18 +84,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
             child: Column(
               children: [
-                SwitchListTile(
-                  secondary: const Icon(Icons.notifications_active_rounded, color: AppColors.primary),
-                  title: const Text('Notificaciones en Tiempo Real'),
-                  subtitle: const Text('Alertas para Likes, Comentarios, Reservas y PQRS'),
-                  value: _notificationsAllowed,
-                  onChanged: (val) {
-                    setState(() => _notificationsAllowed = val);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text(val ? 'Notificaciones activadas 🔔' : 'Notificaciones pausadas 🔕')),
-                    );
-                  },
-                ),
+                ListTile(leading:const Icon(Icons.notifications_active_outlined),
+                  title:const Text('Preferencias de notificaciones'),
+                  onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const DeliveryPreferences()))),
                 const Divider(height: 1),
                 ListTile(
                   leading: const Icon(Icons.gps_fixed_rounded, color: Colors.blue),
@@ -106,7 +106,36 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
 
           const SizedBox(height: 28),
-          Text('Cuenta y Sesión', style: AppTextStyles.title.copyWith(fontSize: 16)),
+          Text('Ayuda',style:AppTextStyles.title.copyWith(fontSize:16)),
+          ListTile(leading:const Icon(Icons.support_agent),title:const Text('Soporte / PQRS'),
+            subtitle:const Text('Crear solicitud y consultar historial'),
+            onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const CreatePqrsScreen()))),
+          const SizedBox(height:20),
+          Text('Cuenta y sesión', style: AppTextStyles.title.copyWith(fontSize: 16)),
+          ListTile(
+            leading: const Icon(Icons.person_off_outlined),
+            title: const Text('Desactivar mi cuenta'),
+            subtitle: const Text('Cierra todas las sesiones. La reactivación requiere asistencia.'),
+            onTap: () async {
+              final accepted = await showDialog<bool>(context:context,builder:(dialog)=>AlertDialog(
+                title:const Text('¿Desactivar tu cuenta?'),
+                content:const Text('Se conservará el historial y perderás acceso hasta que un administrador reactive la cuenta.'),
+                actions:[
+                  TextButton(onPressed:()=>Navigator.pop(dialog,false),child:const Text('Cancelar')),
+                  TextButton(onPressed:()=>Navigator.pop(dialog,true),child:const Text('Desactivar')),
+                ],
+              ));
+              if(accepted!=true || !context.mounted)return;
+              final auth=context.read<AuthProvider>();
+              try {
+                await ApiService().dio.post('/users/me/deactivate');
+                await auth.logout();
+                if(context.mounted)Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder:(_)=>const LoginScreen()),(_)=>false);
+              } catch (_) {
+                if(context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('No se pudo confirmar la desactivación.')));
+              }
+            },
+          ),
           const SizedBox(height: 12),
           Container(
             decoration: BoxDecoration(
@@ -131,7 +160,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ],
                   ),
                 );
-                if (confirm == true) {
+                if (confirm == true && context.mounted) {
                   final auth = context.read<AuthProvider>();
                   await auth.logout();
                   if (!context.mounted) return;
