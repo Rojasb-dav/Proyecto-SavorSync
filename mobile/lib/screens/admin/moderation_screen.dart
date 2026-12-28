@@ -411,6 +411,10 @@ class _ModerationScreenState extends State<ModerationScreen>
                               if (admin && r['escalamiento'] != null)
                                 Text(
                                     'Justificación del escalamiento · ${r["escalamiento"]}'),
+                              if (r['estado_publicacion'] == 'en_revision')
+                                const Chip(
+                                    label: Text(
+                                        'En revisión · fuera del feed hasta decidir')),
                               if (r['spam'] == 1)
                                 const Chip(
                                     label: Text('Posible spam por repetición')),

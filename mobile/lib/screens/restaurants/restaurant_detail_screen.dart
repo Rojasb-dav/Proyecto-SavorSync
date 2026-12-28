@@ -1,3 +1,5 @@
+import 'dish_detail.dart';
+import '../../core/utils/image_url.dart';
 import '../../core/utils/restaurant_format.dart';
 import '../../core/services/live_sync.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -47,6 +49,14 @@ class _RestaurantDetailScreenState extends State<RestaurantDetailScreen> with Si
   late TabController _tabController;
 
   final _currencyFormat = NumberFormat.currency(locale: 'es_CO', symbol: '\$', decimalDigits: 0);
+
+  void _openDish(MenuItemModel item) {
+    if (!widget.asVisitor && context.read<AuthProvider>().user?.role=='foodie') {
+      // El registro no bloquea la consulta. El servidor cuenta una vez por persona y día.
+      _apiService.dio.post('/restaurants/${widget.restaurant.id}/menu/${item.id}/view').then((_){},onError:(_){});
+    }
+    showModalBottomSheet<void>(context:context,isScrollControlled:true,builder:(_)=>DishDetail(item:item));
+  }
 
   @override
   void initState() {
@@ -235,7 +245,7 @@ class _RestaurantDetailScreenState extends State<RestaurantDetailScreen> with Si
                 fit: StackFit.expand,
                 children: [
                   if (r.imageUrl.isNotEmpty) CachedNetworkImage(
-                    imageUrl: r.imageUrl,
+                    imageUrl: displayImage(r.imageUrl,960),
                     fit: BoxFit.cover,
                     placeholder: (_, __) => Container(color: AppColors.divider),
                     errorWidget: (_, __, ___) => Container(color: AppColors.divider),
@@ -314,7 +324,7 @@ class _RestaurantDetailScreenState extends State<RestaurantDetailScreen> with Si
                   ),
                 if(_details.isNotEmpty) ExpansionTile(title:const Text('Horarios y galería'),children:[
                   for(final h in _details['hours'])ListTile(title:Text('${h["dia"]} · ${h["cerrado"]==true||h["cerrado"]==1?"Cerrado":"${h["hora_apertura"]} – ${h["hora_cierre"]}"}')),
-                  Wrap(children:[for(final img in _details['gallery'])Image.network(img['url'],width:120,height:100,fit:BoxFit.cover,errorBuilder:(_,__,___)=>const Icon(Icons.broken_image_outlined))]),
+                  Wrap(children:[for(final img in _details['gallery'])Image.network(displayImage(img['url'],120),width:120,height:100,fit:BoxFit.cover,errorBuilder:(_,__,___)=>const Icon(Icons.broken_image_outlined))]),
                   if((_details['hours'] as List).isEmpty&&(_details['gallery'] as List).isEmpty)const Text('Sin horarios ni fotos adicionales')
                 ]),
 
@@ -356,7 +366,10 @@ class _RestaurantDetailScreenState extends State<RestaurantDetailScreen> with Si
                     separatorBuilder: (_, __) => const SizedBox(height: 12),
                     itemBuilder: (context, i) {
                       final item = _menuItems[i];
-                      return Container(
+                      return InkWell(
+                        borderRadius: BorderRadius.circular(16),
+                        onTap: () => _openDish(item),
+                        child: Container(
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
                           color: cardColor,
@@ -370,7 +383,7 @@ class _RestaurantDetailScreenState extends State<RestaurantDetailScreen> with Si
                               borderRadius: BorderRadius.circular(12),
                               child: (item.imageUrl??'').isEmpty ? const SizedBox(width:80,height:80,child:Icon(Icons.restaurant)) : CachedNetworkImage(
                                 errorWidget: (_,__,___)=>const Icon(Icons.restaurant),
-                                imageUrl: item.imageUrl!,
+                                imageUrl: displayImage(item.imageUrl!,80),
                                 width: 80,
                                 height: 80,
                                 fit: BoxFit.cover,
@@ -408,7 +421,7 @@ class _RestaurantDetailScreenState extends State<RestaurantDetailScreen> with Si
                             ),
                           ],
                         ),
-                      );
+                      ));
                     },
                   ),
 

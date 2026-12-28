@@ -1,3 +1,4 @@
+import '../../core/utils/image_url.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../providers/auth_provider.dart';
@@ -167,8 +168,27 @@ class _Decisions extends State<RestaurantApprovalsScreen>
                   Text(
                       'Contacto · ${value(r["telefono"])} · ${value(r["sitio_web"])}'),
                   Text(value(r['descripcion'])),
-                  const Text(
-                      'Expediente legal · Sin información en este panel'),
+                  if (r['documento_url'] == null)
+                    const Text(
+                        'Documentación legal · El propietario aún no la adjunta. No se puede aprobar.')
+                  else ...[
+                    Text('Razón social · ${value(r["razon_social"])}'),
+                    SelectableText('NIT · ${value(r["nit"])}'),
+                    TextButton.icon(
+                        icon: const Icon(Icons.description_outlined),
+                        label: const Text('Ver documento'),
+                        onPressed: () => showDialog<void>(
+                            context: context,
+                            builder: (_) => Dialog(
+                                child: InteractiveViewer(
+                                    child: Image.network(
+                                        displayImage(r['documento_url'], 960),
+                                        errorBuilder: (_, __, ___) =>
+                                            const Padding(
+                                                padding: EdgeInsets.all(32),
+                                                child: Text(
+                                                    'Imagen no disponible'))))))),
+                  ],
                   if (r['aprobacion'] != null)
                     Text(
                         'Primera aprobación · ${businessTime(r["aprobacion"])}'),
@@ -191,7 +211,10 @@ class _Decisions extends State<RestaurantApprovalsScreen>
                       if (admin) 'retirar': 'Desactivar definitivamente'
                     }.entries)
                       OutlinedButton(
-                          onPressed: busy
+                          onPressed: busy ||
+                                  r['estado'] == 'pendiente' &&
+                                      entry.key == 'activo' &&
+                                      r['documento_url'] == null
                               ? null
                               : () => decide(r, entry.key, entry.value),
                           child: Text(entry.value))
@@ -208,7 +231,7 @@ class _Decisions extends State<RestaurantApprovalsScreen>
             !url.startsWith('http://127.0.0.1:8080/')) return empty;
     return ClipRRect(
         borderRadius: BorderRadius.circular(10),
-        child: Image.network(url,
+        child: Image.network(displayImage(url, 46),
             width: 46,
             height: 46,
             fit: BoxFit.cover,

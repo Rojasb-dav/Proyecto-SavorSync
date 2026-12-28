@@ -69,7 +69,7 @@ class _DeliveryPreferencesState extends State<DeliveryPreferences> {
               const Padding(
                   padding: EdgeInsets.all(16),
                   child: Text(
-                      'Los códigos de seguridad siempre se envían por separado. En esta demo puedes guardar tus preferencias. El correo y el envío push externos están desactivados.')),
+                      'Los códigos de seguridad siempre se envían por separado. El correo empieza activo para reservas, PQRS, respuestas a reseñas, moderación y equipo en cuentas nuevas. Aquí puedes cambiarlo. El envío push todavía no está disponible.')),
               for (final type
                   in (snapshot.data!['types'] as List).cast<String>())
                 ExpansionTile(title: Text(businessLabel(type)), children: [
@@ -243,7 +243,9 @@ class _CenterState extends State<NotificationCenterScreen>
         const RestaurantReservationsScreen(),
       'nueva_pqrs' => const PqrsManagementScreen(),
       'nuevo_restaurante' => const RestaurantApprovalsScreen(),
-      'nuevo_reporte' || 'escalamiento' => const ModerationScreen(),
+      'nuevo_reporte' ||
+      'publicacion_revision' ||
+      'escalamiento' => const ModerationScreen(),
       'reserva' ||
       'like' ||
       'comentario' ||
