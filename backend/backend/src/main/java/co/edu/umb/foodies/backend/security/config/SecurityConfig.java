@@ -100,6 +100,7 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET,"/api/v1/pqrs/*/history").hasAnyRole("FOODIE","MODERADOR","ADMIN_SISTEMA")
                 .requestMatchers(HttpMethod.GET,"/api/v1/restaurants/*/details").permitAll()
                 .requestMatchers(HttpMethod.POST,"/api/v1/restaurants/*/visit").permitAll()
+                .requestMatchers(HttpMethod.POST,"/api/v1/restaurants/*/menu/*/view").hasRole("FOODIE")
                 .requestMatchers(HttpMethod.POST,
                         "/api/v1/auth/register",
                         "/api/v1/auth/login",

@@ -29,8 +29,10 @@ public class InstitutionController {
     public Map<String,Object> venues(){
         return Map.of("venues",db.queryForList("""
             SELECT r.id,r.nombre,r.direccion,r.categoria,r.estado,r.image_url,c.username,c.full_name,
-              r.telefono,r.ciudad,r.sitio_web,r.descripcion,UNIX_TIMESTAMP(r.fecha_aprobacion) aprobacion
-            FROM restaurantes r JOIN clientes c ON c.id=r.owner_id WHERE r.deactivated_at IS NULL
+              r.telefono,r.ciudad,r.sitio_web,r.descripcion,UNIX_TIMESTAMP(r.fecha_aprobacion) aprobacion,
+              d.razon_social,d.nit,d.documento_url
+            FROM restaurantes r JOIN clientes c ON c.id=r.owner_id
+              LEFT JOIN documentos_local d ON d.restaurante_id=r.id WHERE r.deactivated_at IS NULL
             ORDER BY r.estado='pendiente' DESC,r.nombre
             """),"history",db.queryForList("""
             SELECT d.restaurante_id,d.decision,d.motivo,e.username,UNIX_TIMESTAMP(d.fecha) epoch

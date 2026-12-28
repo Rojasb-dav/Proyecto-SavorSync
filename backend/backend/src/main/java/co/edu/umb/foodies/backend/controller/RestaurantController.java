@@ -145,6 +145,8 @@ public class RestaurantController {
             default -> null;
         };
         if(action==null)throw new ResponseStatusException(HttpStatus.CONFLICT);
+        if(action.equals("aprobacion") && db.queryForList("SELECT restaurante_id FROM documentos_local WHERE restaurante_id=?",String.class,id).isEmpty())
+            throw new ResponseStatusException(HttpStatus.CONFLICT,"Falta la documentación legal: razón social, NIT e imagen del documento.");
         String reason=body.getDecisionReason()==null?"":body.getDecisionReason().trim();
         if(reason.length()>500 || reason.isEmpty()&&!action.equals("aprobacion")) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         db.update("INSERT INTO decisiones_local(restaurante_id,empleado_id,anterior,decision,motivo) VALUES(?,?,?,?,?)",
@@ -152,7 +154,8 @@ public class RestaurantController {
         if(status==Restaurant.RestaurantStatus.activo)
             delivery.queue(co.edu.umb.foodies.backend.service.DeliveryEvents.Kind.APPROVAL,restaurant.getOwnerId(),id);
         if(status!=restaurant.getStatus() && status==Restaurant.RestaurantStatus.activo)
-            db.update("INSERT INTO notificaciones_cliente(id,cliente_id,tipo,titulo,canal,recurso,recurso_id) VALUES(UUID(),?,'promocion','Establecimiento aprobado','in_app','approval',?)",restaurant.getOwnerId(),id);
+            db.update("INSERT INTO notificaciones_cliente(id,cliente_id,tipo,titulo,canal,recurso,recurso_id) VALUES(UUID(),?,'moderacion',?,'in_app','approval',?)",restaurant.getOwnerId(),
+                action.equals("aprobacion")?"Establecimiento aprobado":"Establecimiento reactivado",id);
         else db.update("""
             INSERT INTO notificaciones_cliente(id,cliente_id,tipo,titulo,mensaje,canal,recurso,recurso_id)
             VALUES(UUID(),?,'moderacion',?,?,'in_app','restaurant',?)

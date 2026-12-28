@@ -104,7 +104,7 @@ public class AnalyticsController {
 
     private Map<String,Object> snapshot(String id,LocalDate from,LocalDate to){
         var previous=start(from,to);
-        return Map.of("bookings",db.queryForList("""
+        var data=new HashMap<String,Object>(Map.of("bookings",db.queryForList("""
             SELECT fecha_reserva dia,estado,COUNT(*) cantidad,SUM(num_personas) personas,
                    SUM(IF(ingreso_at IS NOT NULL,num_personas,0)) ingresos FROM reservas
             WHERE restaurante_id=? AND fecha_reserva BETWEEN ? AND ?
@@ -112,7 +112,35 @@ public class AnalyticsController {
             """,id,from,to),"audience",audience(id,from,to),"peers",peers(id,from,to),"current",totals(id,from,to),"previous",totals(id,previous,from.minusDays(1)),
             "trend",db.queryForList(EVENTS+"SELECT dia,"+TOTALS+" GROUP BY dia ORDER BY dia",id,id,id,id,from,to),
             "schedule",db.queryForList("SELECT frecuencia,siguiente FROM informes_programados WHERE restaurante_id=?",id),
-            "files",db.queryForList("SELECT desde,hasta FROM informes_generados WHERE restaurante_id=? ORDER BY hasta DESC",id));
+            "files",db.queryForList("SELECT desde,hasta FROM informes_generados WHERE restaurante_id=? ORDER BY hasta DESC",id)));
+        data.put("dishes",dishes(id,from,to));
+        data.put("sample",sample(id,from,to));
+        return data;
+    }
+
+    private List<Map<String,Object>> dishes(String id,LocalDate from,LocalDate to){
+        return db.queryForList("""
+            SELECT m.nombre,m.categoria,COUNT(*) aperturas,COUNT(DISTINCT i.cliente_id) personas
+            FROM intereses_plato i JOIN menu_restaurante m ON m.id=i.plato_id
+            WHERE i.restaurante_id=? AND i.dia BETWEEN ? AND ?
+            GROUP BY m.id,m.nombre,m.categoria ORDER BY aperturas DESC,personas DESC,m.nombre,m.id LIMIT 5
+            """,id,from,to);
+    }
+
+    // Solo totales para explicar qué falta. Ningún segmento se nombra por debajo del umbral.
+    private Map<String,Object> sample(String id,LocalDate from,LocalDate to){
+        return Map.of("peopleNeeded",5,"ownersNeeded",3,
+            "people",db.queryForObject("""
+                SELECT COUNT(DISTINCT a.cliente_id) FROM consentimiento_analitica a
+                JOIN reservas v ON v.cliente_id=a.cliente_id JOIN clientes c ON c.id=a.cliente_id
+                WHERE v.restaurante_id=? AND v.estado='completada' AND v.fecha_reserva BETWEEN ? AND ?
+                  AND c.is_active=1 AND c.email_verified=1 AND COALESCE(a.edad,a.zona,a.genero) IS NOT NULL
+                """,Integer.class,id,from,to),
+            "owners",db.queryForObject("""
+                SELECT COUNT(DISTINCT t.owner_id) FROM restaurantes t JOIN restaurantes own ON own.id=?
+                WHERE t.categoria=own.categoria AND own.categoria<>'' AND t.owner_id<>own.owner_id
+                  AND t.estado='activo' AND t.deactivated_at IS NULL
+                """,Integer.class,id));
     }
 
     private byte[] render(String id,String format,LocalDate from,LocalDate to){
@@ -148,9 +176,9 @@ public class AnalyticsController {
         if(!Set.of("semanal","mensual").contains(frequency))throw new ResponseStatusException(BAD_REQUEST);
         LocalDate next=LocalDate.now(ReportFiles.ZONE).plusDays(1);
         db.update("""
-            INSERT INTO informes_programados(restaurante_id,frecuencia,siguiente) VALUES(?,?,?)
-            ON DUPLICATE KEY UPDATE siguiente=IF(frecuencia=?,siguiente,?),frecuencia=?
-            """,id,frequency,next,frequency,next,frequency);
+            INSERT INTO informes_programados(restaurante_id,frecuencia,siguiente,dia_ancla) VALUES(?,?,?,?)
+            ON DUPLICATE KEY UPDATE siguiente=IF(frecuencia=?,siguiente,?),dia_ancla=IF(frecuencia=?,dia_ancla,?),frecuencia=?
+            """,id,frequency,next,next.getDayOfMonth(),frequency,next,frequency,next.getDayOfMonth(),frequency);
     }
 
     @Scheduled(fixedDelay=3600000,initialDelay=120000)
@@ -158,14 +186,17 @@ public class AnalyticsController {
 
     public void generate(LocalDate today){
         for(var row:db.queryForList("""
-             SELECT s.restaurante_id,s.frecuencia,CAST(s.siguiente AS CHAR) due
+             SELECT s.restaurante_id,s.frecuencia,s.dia_ancla,CAST(s.siguiente AS CHAR) due
              FROM informes_programados s JOIN restaurantes r ON r.id=s.restaurante_id
              WHERE s.siguiente<=? AND r.deactivated_at IS NULL FOR UPDATE
              """,today)){
             String id=row.get("restaurante_id").toString();
             boolean weekly="semanal".equals(row.get("frecuencia"));
             var due=LocalDate.parse(row.get("due").toString());
-            var from=weekly?due.minusWeeks(1):due.minusMonths(1);
+            int anchor=row.get("dia_ancla") instanceof Number day?day.intValue():due.getDayOfMonth();
+            // El ancla manda mientras explique el corte vigente; si no, el corte vigente la reemplaza.
+            if(!due.equals(cut(YearMonth.from(due),anchor)))anchor=due.getDayOfMonth();
+            var from=weekly?due.minusWeeks(1):cut(YearMonth.from(due).minusMonths(1),anchor);
             var to=due.minusDays(1);
             boolean existing=!db.queryForList("SELECT 1 FROM informes_generados WHERE restaurante_id=? AND desde=? AND hasta=?",
                   id,from,to).isEmpty();
@@ -175,7 +206,13 @@ public class AnalyticsController {
                 """,id,from,to,render(id,"pdf",from,to));
             if(!existing && inserted==1)delivery.queue(co.edu.umb.foodies.backend.service.DeliveryEvents.Kind.REPORT,
                 db.queryForObject("SELECT owner_id FROM restaurantes WHERE id=?",String.class,id),id+"/"+from+"/"+to);
-            db.update("UPDATE informes_programados SET siguiente=? WHERE restaurante_id=?",weekly?due.plusWeeks(1):due.plusMonths(1),id);
+            db.update("UPDATE informes_programados SET siguiente=?,dia_ancla=? WHERE restaurante_id=?",
+                weekly?due.plusWeeks(1):cut(YearMonth.from(due).plusMonths(1),anchor),anchor,id);
         }
+    }
+
+    /** Corte de un mes: el día elegido o el último disponible. El periodo va de un corte al día previo al siguiente. */
+    static LocalDate cut(YearMonth month,int anchor){
+        return month.atDay(Math.min(anchor,month.lengthOfMonth()));
     }
 }

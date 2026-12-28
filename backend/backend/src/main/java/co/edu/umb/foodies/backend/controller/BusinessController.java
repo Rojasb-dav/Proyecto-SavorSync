@@ -38,6 +38,55 @@ public class BusinessController {
             """,id);
     }
 
+    /** Una apertura por cliente, plato y día de Bogotá. El propietario no cuenta. */
+    @PostMapping("/restaurants/{id}/menu/{item}/view")
+    @ResponseStatus(NO_CONTENT)
+    public void interest(Principal user,@PathVariable String id,@PathVariable String item) {
+        visible(id);
+        var owners=db.queryForList("""
+            SELECT r.owner_id FROM menu_restaurante m JOIN restaurantes r ON r.id=m.restaurante_id
+            WHERE m.id=? AND r.id=? AND m.disponible=1
+            """,String.class,item,id);
+        if(owners.isEmpty())throw new ResponseStatusException(NOT_FOUND);
+        if(owners.get(0).equals(user.getName()))return;
+        db.update("""
+            INSERT INTO intereses_plato(cliente_id,plato_id,dia,restaurante_id) VALUES(?,?,?,?)
+            ON DUPLICATE KEY UPDATE restaurante_id=intereses_plato.restaurante_id
+            """,user.getName(),item,LocalDate.now(co.edu.umb.foodies.backend.service.ReportFiles.ZONE),id);
+    }
+
+    @GetMapping("/business/{id}/legal")
+    public Map<String,Object> legal(Principal user,@PathVariable String id){
+        access.require(id,user.getName());
+        var rows=db.queryForList("SELECT razon_social businessName,nit taxId,documento_url documentUrl FROM documentos_local WHERE restaurante_id=?",id);
+        return rows.isEmpty()?Map.of():rows.get(0);
+    }
+
+    public record Legal(String businessName,String taxId,String documentUrl){
+        @Override public String toString(){return "Legal[redacted]";}
+    }
+    @PutMapping("/business/{id}/legal")
+    public void legal(Principal user,@PathVariable String id,@RequestBody Legal body){
+        access.require(id,user.getName());
+        String name=Objects.toString(body.businessName(),"").trim();
+        String nit=Objects.toString(body.taxId(),"").replaceAll("[.\\s]","");
+        String url=body.documentUrl();
+        if(name.isEmpty()||name.length()>150)throw new ResponseStatusException(BAD_REQUEST,"Escribe la razón social (máximo 150 caracteres).");
+        if(!nit.matches("[0-9]{6,10}(-[0-9])?"))throw new ResponseStatusException(BAD_REQUEST,"Escribe un NIT válido, por ejemplo 900123456-7.");
+        if(url==null||url.isBlank()||url.length()>500)throw new ResponseStatusException(BAD_REQUEST,"Adjunta la imagen del documento.");
+        // Lo aprobado no se reemplaza después sin una nueva revisión.
+        if(!db.queryForList("""
+                SELECT r.id FROM restaurantes r JOIN documentos_local d ON d.restaurante_id=r.id
+                WHERE r.id=? AND r.estado IN ('activo','suspendido')
+                """,String.class,id).isEmpty())
+            throw new ResponseStatusException(CONFLICT,"La documentación ya fue aprobada. Solicita el cambio por Soporte.");
+        if(!assets.attachIfOwned("client",user.getName(),url,"restaurant",id))throw new ResponseStatusException(FORBIDDEN,"Imagen no disponible para esta cuenta.");
+        db.update("""
+            INSERT INTO documentos_local(restaurante_id,razon_social,nit,documento_url) VALUES(?,?,?,?)
+            ON DUPLICATE KEY UPDATE razon_social=?,nit=?,documento_url=?
+            """,id,name,nit,url,name,nit,url);
+    }
+
     @GetMapping("/restaurants/{id}/details")
     public Map<String,Object> details(@PathVariable String id){
         visible(id);
@@ -131,9 +180,9 @@ public class BusinessController {
             """,user.getName(),post);
         db.update("INSERT INTO respuestas_resena(publicacion_id,respuesta) VALUES(?,?) ON DUPLICATE KEY UPDATE respuesta=?",post,text,text);
         db.update("""
-            INSERT INTO notificaciones_cliente(id,cliente_id,tipo,titulo,mensaje,canal)
-            VALUES(UUID(),?,'respuesta_resena','Respuesta del restaurante','Tu reseña recibió una respuesta','in_app')
-            """,clients.get(0));
+            INSERT INTO notificaciones_cliente(id,cliente_id,tipo,titulo,mensaje,canal,recurso,recurso_id)
+            VALUES(UUID(),?,'respuesta_resena','Respuesta del restaurante','Tu reseña recibió una respuesta','in_app','review_reply',?)
+            """,clients.get(0),post);
     }
 
     @PostMapping("/business/{id}/gallery")
