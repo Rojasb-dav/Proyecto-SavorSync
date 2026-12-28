@@ -1,3 +1,4 @@
+import '../core/utils/image_url.dart';
 import 'package:flutter/material.dart';
 
 import '../core/constants/colors.dart';
@@ -216,7 +217,7 @@ class _SmartRecommendationModalState extends State<SmartRecommendationModal> {
                           height: 64,
                           color: Colors.grey.shade200,
                           child: rest.imageUrl.isNotEmpty
-                              ? Image.network(rest.imageUrl, fit: BoxFit.cover)
+                              ? Image.network(displayImage(rest.imageUrl, 64), fit: BoxFit.cover)
                               : const Icon(Icons.storefront_rounded, color: AppColors.primary),
                         ),
                       ),

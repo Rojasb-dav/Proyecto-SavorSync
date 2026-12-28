@@ -1,3 +1,4 @@
+import '../../core/utils/image_url.dart';
 import 'dart:convert';
 import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -277,7 +278,7 @@ class _SearchScreenState extends State<SearchScreen> {
                                       borderRadius: BorderRadius.circular(12),
                                       child: r.imageUrl.isEmpty ? const SizedBox(width:84,height:84,child:Icon(Icons.storefront)) : CachedNetworkImage(
                                         errorWidget: (_,__,___)=>const Icon(Icons.storefront),
-                                        imageUrl: r.imageUrl,
+                                        imageUrl: displayImage(r.imageUrl, 84),
                                         width: 84,
                                         height: 84,
                                         fit: BoxFit.cover,

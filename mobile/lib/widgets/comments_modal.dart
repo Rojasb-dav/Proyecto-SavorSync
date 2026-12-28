@@ -1,3 +1,4 @@
+import '../core/utils/image_url.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -180,7 +181,7 @@ class _CommentsModalState extends State<CommentsModal> {
                                     radius: 18,
                                     backgroundColor: AppColors.primary.withValues(alpha: 0.1),
                                     backgroundImage: c.authorAvatarUrl != null
-                                        ? CachedNetworkImageProvider(c.authorAvatarUrl!)
+                                        ? CachedNetworkImageProvider(displayImage(c.authorAvatarUrl!, 36))
                                         : null,
                                     child: c.authorAvatarUrl == null
                                         ? Text(

@@ -1,3 +1,4 @@
+import '../../core/utils/image_url.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -341,7 +342,8 @@ class _RestaurantCardPreview extends StatelessWidget {
                 ClipRRect(
                   borderRadius: BorderRadius.circular(12),
                   child: CachedNetworkImage(
-                    imageUrl: restaurant.imageUrl,
+                    imageUrl: displayImage(restaurant.imageUrl, 70),
+                    errorWidget: (_, __, ___) => const Icon(Icons.storefront),
                     width: 70,
                     height: 70,
                     fit: BoxFit.cover,

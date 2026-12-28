@@ -1,3 +1,4 @@
+import '../../core/utils/image_url.dart';
 import '../../core/utils/restaurant_format.dart';
 import '../../core/services/live_sync.dart';
 import '../settings/settings_screen.dart';
@@ -322,7 +323,8 @@ class _ProfileScreenState extends State<ProfileScreen>
                           backgroundColor: cardColor,
                           backgroundImage: (user.avatarUrl != null &&
                                   user.avatarUrl!.isNotEmpty)
-                              ? CachedNetworkImageProvider(user.avatarUrl!)
+                              ? CachedNetworkImageProvider(
+                                  displayImage(user.avatarUrl!, 92))
                               : null,
                           child: (user.avatarUrl == null ||
                                   user.avatarUrl!.isEmpty)
@@ -537,7 +539,8 @@ class _ProfileScreenState extends State<ProfileScreen>
                                           borderRadius:
                                               BorderRadius.circular(12),
                                           child: CachedNetworkImage(
-                                              imageUrl: _posts[i].imageUrl,
+                                              imageUrl:
+                                                  displayImage(_posts[i].imageUrl, 640),
                                               width: double.infinity,
                                               height: 155,
                                               fit: BoxFit.cover,
@@ -603,7 +606,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                           borderRadius: BorderRadius.circular(8),
                           child: r.imageUrl.isEmpty
                               ? const Icon(Icons.storefront)
-                              : Image.network(r.imageUrl,
+                              : Image.network(displayImage(r.imageUrl, 54),
                                   width: 54,
                                   height: 54,
                                   fit: BoxFit.cover,

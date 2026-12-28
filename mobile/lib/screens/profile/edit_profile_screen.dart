@@ -1,3 +1,4 @@
+import '../../core/utils/image_url.dart';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -184,7 +185,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                         backgroundColor: AppColors.primary.withValues(alpha: 0.1),
                         backgroundImage: _avatarFile != null
                             ? MemoryImage(_avatarPreview!)
-                            : (_avatarUrl != null && _avatarUrl!.isNotEmpty ? NetworkImage(_avatarUrl!) : null),
+                            : (_avatarUrl != null && _avatarUrl!.isNotEmpty ? NetworkImage(displayImage(_avatarUrl!, 92)) : null),
                         child: (_avatarFile == null && (_avatarUrl == null || _avatarUrl!.isEmpty))
                             ? const Icon(Icons.person, size: 48, color: AppColors.primary)
                             : null,

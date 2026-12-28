@@ -1,3 +1,4 @@
+import '../core/utils/image_url.dart';
 import 'dart:convert';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
@@ -94,7 +95,7 @@ class _PostCardState extends State<PostCard> {
           if(rows.isEmpty) const ListTile(title:Text('Aún no hay cambios')),
           for(final r in rows) ListTile(title:Text(r['contenido']),subtitle:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
             Text('${r["fecha"]} · ${r["calificacion"] ?? "—"} de 5'),
-            Wrap(children:[for(final f in jsonDecode(r['fotos'])) Image.network(f['url'],width:56,height:56,errorBuilder:(_,__,___)=>const Icon(Icons.broken_image_outlined))])
+            Wrap(children:[for(final f in jsonDecode(r['fotos'])) Image.network(displayImage(f['url'],56),width:56,height:56,errorBuilder:(_,__,___)=>const Icon(Icons.broken_image_outlined))])
           ]))
         ])));
       }catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Historial no disponible.')));}
@@ -113,7 +114,7 @@ class _PostCardState extends State<PostCard> {
       }),
       content: action=='publicada' ? SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
         Text(_post.restaurantName),Text('${_post.rating} de 5'),Text(_post.content),
-        for(final url in _post.imageUrls)Image.network(url,height:120,errorBuilder:(_,__,___)=>const Icon(Icons.broken_image)),
+        for(final url in _post.imageUrls)Image.network(displayImage(url,320),height:120,errorBuilder:(_,__,___)=>const Icon(Icons.broken_image)),
       ])) : action=='report' ? TextFormField(
         initialValue:value, maxLength:100, maxLines:3,
         decoration:const InputDecoration(labelText:'Motivo'),
@@ -204,7 +205,7 @@ class _PostCardState extends State<PostCard> {
                 radius: 22,
                 backgroundColor: AppColors.background,
                 backgroundImage: _post.userAvatarUrl != null
-                    ? CachedNetworkImageProvider(_post.userAvatarUrl!)
+                    ? CachedNetworkImageProvider(displayImage(_post.userAvatarUrl!, 44))
                     : null,
                 child: _post.userAvatarUrl == null
                     ? Text(
@@ -251,7 +252,7 @@ class _PostCardState extends State<PostCard> {
                     height: 250,
                     child: photos.isEmpty ? const Center(child:Text('Reseña sin fotografía')) :
                       PageView.builder(itemCount:photos.length,itemBuilder:(_,i)=>Stack(fit:StackFit.expand,children:[
-                        CachedNetworkImage(imageUrl:photos[i],fit:BoxFit.cover,
+                        CachedNetworkImage(imageUrl:displayImage(photos[i],640),fit:BoxFit.cover,
                           errorWidget:(_,__,___)=>const Center(child:Text('Fotografía no disponible'))),
                         if(photos.length>1) Positioned(right:12,top:12,child:Chip(label:Text('${i+1}/${photos.length}'))),
                       ])),
