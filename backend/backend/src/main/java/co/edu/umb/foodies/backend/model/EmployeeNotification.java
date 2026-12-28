@@ -15,7 +15,7 @@ import java.util.UUID;
 public class EmployeeNotification {
 
     public enum NotificationType {
-        nuevo_reporte, nuevo_restaurante, escalamiento, nueva_pqrs
+        nuevo_reporte, nuevo_restaurante, escalamiento, nueva_pqrs, publicacion_revision
     }
 
     public enum Channel {
@@ -30,7 +30,7 @@ public class EmployeeNotification {
     private String employeeId;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "tipo", nullable = false, columnDefinition = "ENUM('nuevo_reporte','nuevo_restaurante','escalamiento','nueva_pqrs')")
+    @Column(name = "tipo", nullable = false, columnDefinition = "ENUM('nuevo_reporte','nuevo_restaurante','escalamiento','nueva_pqrs','publicacion_revision')")
     private NotificationType type;
 
     @Column(name = "titulo", nullable = false, length = 200)

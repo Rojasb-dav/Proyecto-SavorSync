@@ -51,13 +51,13 @@ class MysqlMigrationValidationTest {
                     tablesCount = tables.getInt(1);
                 }
                 if (tablesCount != 0) {
-                    assertThat(tablesCount).as("Existing validation schema must be complete").isEqualTo(44);
+                    assertThat(tablesCount).as("Existing validation schema must be complete").isEqualTo(46);
                     try (ResultSet history = statement.executeQuery(
                             "SELECT COUNT(*), SUM(success) FROM " + FRESH_SCHEMA
                                     + ".flyway_schema_history WHERE version IS NOT NULL")) {
                         history.next();
-                        assertThat(history.getInt(1)).isEqualTo(11);
-                        assertThat(history.getInt(2)).isEqualTo(11);
+                        assertThat(history.getInt(1)).isEqualTo(12);
+                        assertThat(history.getInt(2)).isEqualTo(12);
                         alreadyMigrated = true;
                     }
                 }
@@ -109,7 +109,7 @@ class MysqlMigrationValidationTest {
                             + "ON DUPLICATE KEY UPDATE email_normalized = VALUES(email_normalized)");
                 }
             }
-            assertThat(flyway.migrate().migrationsExecuted).isEqualTo(alreadyMigrated ? 0 : 7);
+            assertThat(flyway.migrate().migrationsExecuted).isEqualTo(alreadyMigrated ? 0 : 8);
             assertThat(flyway.migrate().migrationsExecuted).isZero();
             flyway.validate();
         } finally {
@@ -128,12 +128,12 @@ class MysqlMigrationValidationTest {
                 count.next();
                 assertThat(count.getInt(1))
                         .as("22 academic tables + four additions + Flyway history")
-                        .isEqualTo(44);
+                        .isEqualTo(46);
             }
             try (ResultSet triggers = statement.executeQuery(
                     "SELECT COUNT(*) FROM information_schema.triggers WHERE trigger_schema = '" + FRESH_SCHEMA + "'")) {
                 triggers.next();
-                assertThat(triggers.getInt(1)).isEqualTo(41);
+                assertThat(triggers.getInt(1)).isEqualTo(43);
             }
             try (ResultSet keys = statement.executeQuery("""
                     SELECT SUM(constraint_type = 'PRIMARY KEY') AS primary_keys,
@@ -142,8 +142,8 @@ class MysqlMigrationValidationTest {
                     WHERE constraint_schema = DATABASE()
                     """)) {
                 assertThat(keys.next()).isTrue();
-                assertThat(keys.getInt("primary_keys")).isEqualTo(44);
-                assertThat(keys.getInt("foreign_keys")).isEqualTo(67);
+                assertThat(keys.getInt("primary_keys")).isEqualTo(46);
+                assertThat(keys.getInt("foreign_keys")).isEqualTo(71);
             }
             try (ResultSet index = statement.executeQuery("""
                     SELECT column_name FROM information_schema.statistics
@@ -187,8 +187,8 @@ class MysqlMigrationValidationTest {
             try (ResultSet history = statement.executeQuery(
                     "SELECT COUNT(*), SUM(success) FROM flyway_schema_history WHERE version IS NOT NULL")) {
                 history.next();
-                assertThat(history.getInt(1)).isEqualTo(11);
-                assertThat(history.getInt(2)).isEqualTo(11);
+                assertThat(history.getInt(1)).isEqualTo(12);
+                assertThat(history.getInt(2)).isEqualTo(12);
             }
         }
     }
@@ -218,17 +218,17 @@ class MysqlMigrationValidationTest {
         }
         Flyway flyway = Flyway.configure().dataSource(url, "root", rootPassword)
                 .locations("classpath:db/migration").load();
-        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(11);
+        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(12);
         flyway.validate();
         assertThat(flyway.info().pending()).isEmpty();
 
         try (Connection dml = DriverManager.getConnection(url, user, password);
              Statement sql = dml.createStatement()) {
             assertThat(value(sql, "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE()"))
-                    .isEqualTo("44");
+                    .isEqualTo("46");
             assertThat(value(sql, """
                     SELECT COUNT(*) FROM information_schema.referential_constraints WHERE constraint_schema=DATABASE()
-                    """)).isEqualTo("67");
+                    """)).isEqualTo("71");
             assertThatThrownBy(() -> sql.execute("CREATE TABLE forbidden_ddl (id INT)"))
                     .isInstanceOf(SQLException.class).hasMessageContaining("denied");
             dml.setAutoCommit(false);
@@ -268,7 +268,7 @@ class MysqlMigrationValidationTest {
         try (Connection root = DriverManager.getConnection(url, "root", rootPassword);
              Statement sql = root.createStatement()) {
             assertThat(value(sql, "SELECT COUNT(*) FROM information_schema.triggers WHERE trigger_schema=DATABASE()"))
-                    .isEqualTo("41");
+                    .isEqualTo("43");
         }
     }
 
