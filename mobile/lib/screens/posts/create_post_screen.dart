@@ -1,3 +1,5 @@
+import '../../core/utils/image_url.dart';
+import '../../core/utils/attempt.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_rating_bar/flutter_rating_bar.dart';
@@ -44,6 +46,9 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
   final _picker = ImagePicker();
   double _rating = 4.0;
   bool _loading = false;
+  final _attempt = Attempt();
+  // Reintentar no vuelve a subir las fotos ya recibidas.
+  final _uploaded = Map<XFile, String>.identity();
 
   @override
   void initState() {
@@ -125,7 +130,7 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
         title:const Text('Vista previa'),
         content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
           Text(restaurantName), Text('$_rating de 5'), Text(_contentController.text.trim()),
-          for(final url in _existing) Image.network(url,height:120,errorBuilder:(_,__,___)=>const Icon(Icons.broken_image)),
+          for(final url in _existing) Image.network(displayImage(url,320),height:120,errorBuilder:(_,__,___)=>const Icon(Icons.broken_image)),
           for(final bytes in _previews) Image.memory(bytes,height:120,cacheWidth:480),
         ])),
         actions:[
@@ -139,7 +144,7 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
     try {
       final urls = [..._existing];
       for (final file in _photos) {
-        urls.add(await CloudinaryService.uploadImageXFile(file));
+        urls.add(_uploaded[file] ??= await CloudinaryService.uploadImageXFile(file));
       }
       final changes = {
         'content': _contentController.text.trim(),
@@ -147,7 +152,8 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
         'imageUrls': urls,
       };
       if(widget.original==null){
-        await _apiService.createPost({...changes,'restaurantId':_selectedRestaurant!.id,'status':draft?'borrador':'publicada'});
+        final id=_attempt.idFor([draft,_selectedRestaurant!.id,changes]);
+        await _apiService.createPost({...changes,'id':id,'restaurantId':_selectedRestaurant!.id,'status':draft?'borrador':'publicada'});
       }else{
         await _apiService.dio.put('/posts/${widget.original!.id}',data:changes);
       }
@@ -202,7 +208,7 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
             children: [
               if(_existing.isNotEmpty) Wrap(children:[
                 for(final url in _existing) Stack(children:[
-                  Image.network(url,width:100,height:100,fit:BoxFit.cover,errorBuilder:(_,__,___)=>const SizedBox(width:100,height:100,child:Icon(Icons.broken_image))),
+                  Image.network(displayImage(url,100),width:100,height:100,fit:BoxFit.cover,errorBuilder:(_,__,___)=>const SizedBox(width:100,height:100,child:Icon(Icons.broken_image))),
                   IconButton.filled(tooltip:'Quitar foto',onPressed:()=>setState(()=>_existing.remove(url)),icon:const Icon(Icons.close)),
                 ])
               ]),
