@@ -1,3 +1,5 @@
+import '../../core/utils/sample_hint.dart';
+import '../../core/utils/venue_selection.dart';
 import 'admin_components.dart';
 
 import '../../core/services/live_sync.dart';
@@ -77,7 +79,12 @@ class _AnalyticsState extends State<AnalyticsDashboard>
       final rows = (await api.getRestaurants())
           .where((r) => r.ownerId == owner)
           .toList();
-      if (!rows.any((r) => r.id == id)) id = rows.firstOrNull?.id;
+      if (owner == null) return;
+      // Programar un informe nunca puede caer en un local distinto del elegido.
+      if (frequency != null && !rows.any((r) => r.id == id))
+        throw StateError('Local no disponible');
+      id = await VenueSelection.resolve(owner, rows.map((r) => r.id),
+          current: id);
       if (frequency != null && id != null)
         await api.dio.put('/business/$id/schedule',
             queryParameters: {'frequency': frequency});
@@ -144,6 +151,8 @@ class _AnalyticsState extends State<AnalyticsDashboard>
     final current = result?['current'] as Map? ?? {};
     final peers = result?['peers'] as Map? ?? {};
     final audience = result?['audience'] as List? ?? [];
+    final sample = result?['sample'] as Map? ?? {};
+    final dishes = result?['dishes'] as List? ?? [];
     final own = {
       ...current,
       'interacciones': (current['likes'] ?? 0) + (current['comentarios'] ?? 0)
@@ -196,6 +205,10 @@ class _AnalyticsState extends State<AnalyticsDashboard>
                         ? null
                         : (v) {
                             id = v;
+                            final owner =
+                                context.read<AuthProvider>().user?.id;
+                            if (owner != null && v != null)
+                              VenueSelection.save(owner, v);
                             notice = null;
                             result = null;
                             load();
@@ -257,6 +270,20 @@ class _AnalyticsState extends State<AnalyticsDashboard>
                           value: ((row[metric] ?? 0) as num).toDouble() / max)),
                 const Text(
                     'Una visita es una apertura del detalle. Las reservas se cuentan por fecha de creación y excluyen cancelaciones.'),
+                section('Platos que más interesan'),
+                const Text(
+                    'Clientes que abrieron el detalle del plato. Cada persona cuenta una vez por plato y día.'),
+                if (dishes.isEmpty)
+                  const Text(
+                      'Todavía nadie ha abierto el detalle de un plato en estas fechas.'),
+                for (final (i, d) in dishes.indexed)
+                  ListTile(
+                      leading: CircleAvatar(child: Text('${i + 1}')),
+                      title: Text(d['nombre']),
+                      subtitle: Text(d['categoria'] ?? ''),
+                      trailing: Text(d['aperturas'] == 1
+                          ? '1 apertura'
+                          : '${d["aperturas"]} aperturas')),
                 section('Citas del periodo'),
                 const Text(
                     'Por fecha de la cita, independientemente de cuándo se creó. El ingreso indica personas con registro de entrada.'),
@@ -272,8 +299,7 @@ class _AnalyticsState extends State<AnalyticsDashboard>
                           .fold<num>(0, (n, r) => n + r['cantidad'])))),
                 section('Comparación anónima'),
                 if (peers.isEmpty)
-                  const Text(
-                      'Muestra insuficiente. Se requieren otros tres propietarios activos en la categoría.'),
+                  Text(peersHint(sample)),
                 for (final k in peers.keys.where(own.containsKey))
                   ListTile(
                       title: Text(_labels[k] ?? k.toString()),
@@ -282,8 +308,7 @@ class _AnalyticsState extends State<AnalyticsDashboard>
                       trailing: Text(metricValue(own[k]))),
                 section('Audiencia con consentimiento'),
                 if (audience.isEmpty)
-                  const Text(
-                      'Sin grupos de al menos cinco personas con reservas completadas.'),
+                  Text(audienceHint(sample)),
                 for (final r in audience)
                   ListTile(
                       title: Text('${r["dimension"]} · ${r["segmento"]}'),

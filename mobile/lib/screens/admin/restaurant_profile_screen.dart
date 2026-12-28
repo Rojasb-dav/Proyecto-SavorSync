@@ -1,3 +1,6 @@
+import '../../core/utils/image_url.dart';
+import '../../core/utils/venue_status.dart';
+import '../../core/utils/venue_selection.dart';
 import '../../core/utils/business_labels.dart';
 import 'dart:async';
 import 'offer_dialog.dart';
@@ -37,7 +40,8 @@ class _OperationState extends State<RestaurantProfileScreen> with LiveView<Resta
     try{
       await action?.call();
       final restaurants=(await api.getRestaurants()).where((r)=>r.ownerId==owner).toList();
-      if(!restaurants.any((r)=>r.id==id))id=restaurants.firstOrNull?.id;
+      if(owner==null)return;
+      id=await VenueSelection.resolve(owner,restaurants.map((r)=>r.id),current:id);
       final result=id==null?null:(await api.dio.get(path)).data as Map;
       if(mounted)setState((){owned=restaurants;data=result;failed=false;});
     }catch(_){if(mounted)setState(()=>failed=true);}
@@ -98,11 +102,12 @@ class _OperationState extends State<RestaurantProfileScreen> with LiveView<Resta
   }
 
   Future<void> schedule(bool special)async{
+    final target=path;
     final v=await form(special?'Horario especial':'Horario semanal',{
       if(special)'date':'Fecha AAAA-MM-DD' else 'day':'Día 0 domingo a 6 sábado',
       'opens':'Abre HH:mm','closes':'Cierra HH:mm','closed':'Escribe sí si no abre'});
     if(v==null||!mounted)return;
-    refresh(()=>api.dio.put('$path/hours',data:{...v,'day':int.tryParse(v['day']??''),
+    refresh(()=>api.dio.put('$target/hours',data:{...v,'day':int.tryParse(v['day']??''),
       'closed':['si','sí'].contains(v['closed']?.toLowerCase()),for(final k in ['opens','closes']) k:v[k]?.isNotEmpty==true?'${v[k]}:00':null}));
   }
 
@@ -117,8 +122,10 @@ class _OperationState extends State<RestaurantProfileScreen> with LiveView<Resta
       if(failed)const Text('No se pudo completar la operación. Comprueba los datos y actualiza.') else const SizedBox.shrink(),
       if(!busy&&!failed&&owned.isEmpty)const Text('Registra un restaurante en Mi Local.') else const SizedBox.shrink(),
         if(owned.isNotEmpty) DropdownButton<String>(value:id,isExpanded:true,items:[
-          for(final r in owned) DropdownMenuItem(value:r.id,child:Text('${r.name} · ${r.status}'))
-        ],onChanged:busy?null:(v){setState((){id=v;data=null;});refresh();}),
+          for(final r in owned) DropdownMenuItem(value:r.id,child:Text('${r.name} · ${VenueStatus.of(r.status).label}'))
+        ],onChanged:busy?null:(v){
+          if(user!=null&&v!=null)VenueSelection.save(user.id,v);
+          setState((){id=v;data=null;});refresh();}),
         if(data!=null) AbsorbPointer(key:ValueKey(id),absorbing:busy,child:Column(children:[
           ExpansionTile(title:const Text('Promociones y eventos'),children:[
             Wrap(children:[for(final event in [false,true])TextButton(onPressed:()=>offer(event),child:Text(event?'Crear evento':'Crear promoción'))]),
@@ -132,11 +139,12 @@ class _OperationState extends State<RestaurantProfileScreen> with LiveView<Resta
           ]),
           ExpansionTile(title:const Text('Galería'),children:[
             TextButton(onPressed:()async{
+              final target=path;
               final file=await ImagePicker().pickImage(source:ImageSource.gallery,imageQuality:82);
-              if(file!=null&&mounted)refresh(()async=>api.dio.post('$path/gallery',data:{'url':await CloudinaryService.uploadImageXFile(file)}));
+              if(file!=null&&mounted)refresh(()async=>api.dio.post('$target/gallery',data:{'url':await CloudinaryService.uploadImageXFile(file)}));
             },child:const Text('Añadir foto')),
-            for(final g in data!['gallery'])ListTile(leading:Image.network(g['url'],width:80,errorBuilder:(_,__,___)=>const Icon(Icons.broken_image)),
-              trailing:IconButton(icon:const Icon(Icons.remove_circle_outline),tooltip:'Desvincular',onPressed:()=>refresh(()=>api.dio.delete('$path/gallery/${g["id"]}'))))
+            for(final g in data!['gallery'])ListTile(leading:Image.network(displayImage(g['url'],80),width:80,errorBuilder:(_,__,___)=>const Icon(Icons.broken_image)),
+              trailing:IconButton(icon:const Icon(Icons.remove_circle_outline),tooltip:'Desvincular',onPressed:(){final target=path;refresh(()=>api.dio.delete('$target/gallery/${g["id"]}'));}))
           ]),
           ExpansionTile(title:const Text('Reseñas públicas'),children:[
             for(final p in data!['reviews'])ListTile(title:Text('${p["calificacion"]} de 5 · ${p["contenido"]}'),
@@ -148,8 +156,9 @@ class _OperationState extends State<RestaurantProfileScreen> with LiveView<Resta
                       ListTile(title:Text(h['respuesta']),subtitle:Text(businessTime(h['fecha'])))])
               ]),
               trailing:IconButton(icon:const Icon(Icons.reply),tooltip:'Responder públicamente',onPressed:()async{
+                final target=path;
                 final v=await form('Respuesta pública',{'text':'Respuesta de hasta 500 caracteres'});
-                if(v!=null&&mounted) refresh(()=>api.dio.put('$path/reviews/${p["id"]}',data:v));
+                if(v!=null&&mounted) refresh(()=>api.dio.put('$target/reviews/${p["id"]}',data:v));
               }))
           ]),
           ExpansionTile(title:const Text('Calendario · ocupación por horario'),children:[

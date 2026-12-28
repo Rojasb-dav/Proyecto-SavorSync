@@ -1,3 +1,7 @@
+import 'legal_documents.dart';
+import '../../core/utils/image_url.dart';
+import '../../core/utils/venue_status.dart';
+import '../../core/utils/venue_selection.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -56,8 +60,10 @@ class _RestaurantAdminDashboardState extends State<RestaurantAdminDashboard> {
       final list=(await _apiService.getRestaurants()).where((r)=>r.ownerId==owner).toList();
       if(!mounted)return;
       _owned=list;
-      if (list.isNotEmpty) {
-        _setRestaurantData(list.firstWhere((r)=>r.id==_restaurant?.id,orElse:()=>list.first));
+      if (list.isNotEmpty && owner!=null) {
+        final id=await VenueSelection.resolve(owner,list.map((r)=>r.id),current:_restaurant?.id);
+        if(!mounted)return;
+        _setRestaurantData(list.firstWhere((r)=>r.id==id));
       } else {
         if (mounted) setState(() => _loading = false);
       }
@@ -194,34 +200,36 @@ class _RestaurantAdminDashboardState extends State<RestaurantAdminDashboard> {
     final user = context.read<AuthProvider>().user;
     if (user == null) return;
 
+    // El destino y los datos se fijan antes de cualquier espera.
+    final current=_restaurant;
+    final picked=_pickedImage;
+    final data = <String,dynamic>{
+      'name': _nameCtrl.text.trim(),
+      'address': _addressCtrl.text.trim(),
+      'category': _categoryCtrl.text.trim(),
+      'description': _descCtrl.text.trim(),
+      'phone': _phoneCtrl.text.trim(),
+      'priceRange':_price,
+    };
     setState(() => _saving = true);
     try {
-      String? finalImageUrl = _imageUrl;
-      if (_pickedImage != null) {
-        finalImageUrl = await CloudinaryService.uploadImageXFile(_pickedImage!);
+      if (picked != null) {
+        data['imageUrl'] = await CloudinaryService.uploadImageXFile(picked);
       }
 
       if (_latitude == null || _longitude == null) {
-        await _geocodeAddressIfNeeded(_addressCtrl.text.trim());
+        await _geocodeAddressIfNeeded(data['address']);
       }
+      data['latitude'] = _latitude;
+      data['longitude'] = _longitude;
 
-      final data = {
-        'name': _nameCtrl.text.trim(),
-        'address': _addressCtrl.text.trim(),
-        'category': _categoryCtrl.text.trim(),
-        'description': _descCtrl.text.trim(),
-        'phone': _phoneCtrl.text.trim(),
-        'priceRange':_price,
-        if(_pickedImage!=null)'imageUrl':finalImageUrl,
-        'latitude': _latitude,
-        'longitude': _longitude,
-      };
-
-      final current=_restaurant;
       final result=current==null?await _apiService.dio.post('/restaurants',data:data):
         await _apiService.dio.put('/restaurants/${current.id}',data:data);
       if(!mounted)return;
-      _setRestaurantData(RestaurantModel.fromJson(Map<String,dynamic>.from(result.data)));
+      final saved=RestaurantModel.fromJson(Map<String,dynamic>.from(result.data));
+      _owned=[for(final r in _owned)if(r.id!=saved.id)r,saved];
+      _setRestaurantData(saved);
+      await VenueSelection.save(user.id,saved.id);
       await _loadRestaurant();
 
       if (!mounted) return;
@@ -247,38 +255,48 @@ class _RestaurantAdminDashboardState extends State<RestaurantAdminDashboard> {
       return const Scaffold(body: Center(child: CircularProgressIndicator(color: AppColors.primary)));
     }
 
-    final isApproved = _restaurant?.status == 'activo' || _restaurant?.status == 'active';
     final currentLatLng = LatLng(_latitude ?? 4.6669, _longitude ?? -74.0545);
 
     return Scaffold(
       appBar: AppBar(
         title: DropdownButton<String>(isExpanded:true,value:_restaurant?.id,hint:const Text('Registrar establecimiento'),
           items:[for(final r in _owned)DropdownMenuItem(value:r.id,child:Text(r.name)),const DropdownMenuItem(value:'new',child:Text('+ Nuevo restaurante'))],
-          onChanged:(id){
+          onChanged:_saving?null:(id){
             if(id=='new'){
               setState((){
                 _restaurant=null;_latitude=null;_longitude=null;_imageUrl=null;_pickedImage=null;_price=1;
                 for(final c in [_nameCtrl,_addressCtrl,_categoryCtrl,_descCtrl,_phoneCtrl]){c.clear();}
               });
-            }else{_setRestaurantData(_owned.firstWhere((r)=>r.id==id));}
+            }else if(id!=null){
+              _setRestaurantData(_owned.firstWhere((r)=>r.id==id));
+              final owner=context.read<AuthProvider>().user?.id;
+              if(owner!=null)VenueSelection.save(owner,id);
+            }
           }),
         actions: [
           IconButton(
             icon: const Icon(Icons.analytics_rounded, color: AppColors.primary),
             tooltip: 'Analítica BI',
-            onPressed: () {
+            onPressed: () async {
               if (_restaurant == null) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(content: Text('Guarda tu restaurante primero')),
                 );
                 return;
               }
-              Navigator.push(
+              final owner=context.read<AuthProvider>().user?.id;
+              await Navigator.push(
                 context,
                 MaterialPageRoute(
                   builder: (_) => AnalyticsDashboard(restaurant: _restaurant!),
                 ),
               );
+              // Si allí se eligió otro local, el panel lo sigue. Si no, conserva lo escrito.
+              if(owner==null || !mounted)return;
+              final id=await VenueSelection.resolve(owner,_owned.map((r)=>r.id));
+              if(mounted && !_saving && id!=null && id!=_restaurant?.id) {
+                _setRestaurantData(_owned.firstWhere((r)=>r.id==id));
+              }
             },
           ),
         ],
@@ -288,62 +306,12 @@ class _RestaurantAdminDashboardState extends State<RestaurantAdminDashboard> {
           constraints: const BoxConstraints(maxWidth: 1200),
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
-            child: Form(
+            child: Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Form(
               key: _formKey,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(20),
-                    decoration: BoxDecoration(
-                      color: isApproved ? Colors.green.shade50 : Colors.amber.shade50,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(
-                        color: isApproved ? Colors.green.shade300 : Colors.amber.shade300,
-                      ),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Icon(
-                              isApproved ? Icons.verified_rounded : Icons.pending_actions_rounded,
-                              size: 32,
-                              color: isApproved ? Colors.green.shade700 : Colors.amber.shade800,
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Text(
-                                _restaurant != null ? _restaurant!.name : 'Nuevo Restaurante',
-                                style: AppTextStyles.title.copyWith(fontSize: 18),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Chip(
-                              label: Text(
-                                isApproved ? 'Aprobado y Activo' : 'Pendiente de Aprobación',
-                                style: TextStyle(
-                                  color: isApproved ? Colors.green.shade900 : Colors.amber.shade900,
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 12,
-                                ),
-                              ),
-                              backgroundColor: isApproved ? Colors.green.shade100 : Colors.amber.shade100,
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          isApproved
-                              ? 'Tu restaurante es visible públicamente en el mapa e interactivo para reservas.'
-                              : 'Tu registro está siendo revisado por el equipo de moderadores de SavorSync Bogotá.',
-                          style: AppTextStyles.body.copyWith(fontSize: 13, color: Colors.black87),
-                        ),
-                      ],
-                    ),
-                  ),
+                  VenueStatusCard(name:_restaurant?.name??'Nuevo restaurante',status:_restaurant?.status),
                   const SizedBox(height: 24),
 
                   Text('Foto de Portada HD (Cloudinary)', style: AppTextStyles.title),
@@ -360,7 +328,7 @@ class _RestaurantAdminDashboardState extends State<RestaurantAdminDashboard> {
                         image: _pickedImage != null
                             ? DecorationImage(image: NetworkImage(_pickedImage!.path), fit: BoxFit.cover)
                             : (_imageUrl != null && _imageUrl!.isNotEmpty
-                                ? DecorationImage(image: NetworkImage(_imageUrl!), fit: BoxFit.cover)
+                                ? DecorationImage(image: NetworkImage(displayImage(_imageUrl!,1200)), fit: BoxFit.cover)
                                 : null),
                       ),
                       child: (_pickedImage == null && (_imageUrl == null || _imageUrl!.isEmpty))
@@ -411,7 +379,7 @@ class _RestaurantAdminDashboardState extends State<RestaurantAdminDashboard> {
                                     children: [
                                       _buildFormField('Dirección en Bogotá *', _addressCtrl, 'Ej. Calle 82 # 12-21, Zona T'),
                                       const SizedBox(height: 6),
-                                      Row(
+                                      Wrap(
                                         children: [
                                           TextButton.icon(
                                             onPressed: _gettingLocation ? null : _fetchCurrentGpsAddress,
@@ -443,7 +411,7 @@ class _RestaurantAdminDashboardState extends State<RestaurantAdminDashboard> {
                           else ...[
                             _buildFormField('Dirección en Bogotá *', _addressCtrl, 'Ej. Calle 82 # 12-21, Zona T'),
                             const SizedBox(height: 6),
-                            Row(
+                            Wrap(
                               children: [
                                 TextButton.icon(
                                   onPressed: _gettingLocation ? null : _fetchCurrentGpsAddress,
@@ -546,6 +514,10 @@ class _RestaurantAdminDashboardState extends State<RestaurantAdminDashboard> {
                 ],
               ),
             ),
+            const SizedBox(height: 24),
+            if(_restaurant!=null)LegalDocuments(venue:_restaurant!.id,status:_restaurant!.status)
+            else const Text('Guarda el local para adjuntar su documentación legal.'),
+            ]),
           ),
         ),
       ),

@@ -1,3 +1,4 @@
+import '../../core/utils/venue_selection.dart';
 import 'package:flutter/material.dart';
 import '../../core/utils/business_labels.dart';
 import '../../core/utils/booking_feedback.dart';
@@ -53,7 +54,13 @@ class _VenueState extends State<VenuePanel> with LiveView<VenuePanel> {
               .map<Map>(
                   (r) => {'id': r.id, 'nombre': r.name, 'estado': 'activo'})
               .toList();
-      if (!rows.any((r) => r['id'] == id)) id = rows.firstOrNull?['id'];
+      if (widget.member || owner == null) {
+        if (!rows.any((r) => r['id'] == id)) id = rows.firstOrNull?['id'];
+      } else {
+        id = await VenueSelection.resolve(
+            owner, rows.map((r) => r['id'] as String),
+            current: id);
+      }
       final active = rows.any((r) => r['id'] == id && r['estado'] == 'activo');
       final stats = active
           ? (await api.dio
@@ -279,6 +286,9 @@ class _VenueState extends State<VenuePanel> with LiveView<VenuePanel> {
                             value: r['id'] as String, child: Text(r['nombre']))
                     ],
                     onChanged: (v) {
+                      final owner = context.read<AuthProvider>().user?.id;
+                      if (!widget.member && owner != null && v != null)
+                        VenueSelection.save(owner, v);
                       setState(() {
                         id = v;
                         summary = null;

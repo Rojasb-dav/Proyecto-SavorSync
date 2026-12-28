@@ -1,3 +1,5 @@
+import '../../core/utils/image_url.dart';
+import '../../core/utils/venue_selection.dart';
 import '../../core/services/live_sync.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -43,18 +45,23 @@ class _MenuManagementScreenState extends State<MenuManagementScreen> with LiveVi
   }
 
   List<RestaurantModel> _owned=[];
+  int _generation=0;
   Future<void> _loadData([String? selected]) async {
     final user = context.read<AuthProvider>().user;
     if (user == null) return;
+    // Una consulta anterior que termina tarde no puede devolver la pantalla a otro local.
+    final generation=++_generation;
 
     try {
       final list = (await _apiService.getRestaurants()).where((r)=>r.ownerId==user.id).toList();
-      _owned=list;
       if(list.isNotEmpty){
-        final myRest=list.firstWhere((r)=>r.id==(selected??_restaurant?.id),orElse:()=>list.first);
+        if(selected!=null)await VenueSelection.save(user.id,selected);
+        final id=await VenueSelection.resolve(user.id,list.map((r)=>r.id),current:selected??_restaurant?.id);
+        final myRest=list.firstWhere((r)=>r.id==id);
         final menu = await _apiService.getMenu(myRest.id);
-        if (mounted) {
+        if (mounted && generation==_generation) {
           setState(() {
+            _owned=list;
             _restaurant = myRest;
             _menuItems = menu;
             _loading = false;
@@ -174,7 +181,7 @@ class _MenuManagementScreenState extends State<MenuManagementScreen> with LiveVi
                               width: 60,
                               height: 60,
                               child: item.imageUrl != null && item.imageUrl!.isNotEmpty
-                                  ? Image.network(item.imageUrl!, fit: BoxFit.cover)
+                                  ? Image.network(displayImage(item.imageUrl!,60), fit: BoxFit.cover)
                                   : Container(
                                       color: AppColors.primary.withValues(alpha: 0.1),
                                       child: const Icon(Icons.fastfood_rounded, color: AppColors.primary),
@@ -258,6 +265,8 @@ class _MenuManagementScreenState extends State<MenuManagementScreen> with LiveVi
   }
 
   void _showAddEditDialog(BuildContext context, {MenuItemModel? item}) {
+    // El formulario guarda en el local con el que se abrió, aunque la pantalla se actualice.
+    final path='/restaurants/${item?.restaurantId??_restaurant!.id}/menu';
     final nameCtrl = TextEditingController(text: item?.name ?? '');
     final descCtrl = TextEditingController(text: item?.description ?? '');
     final priceCtrl = TextEditingController(text: item?.price.toStringAsFixed(2) ?? '');
@@ -301,7 +310,7 @@ class _MenuManagementScreenState extends State<MenuManagementScreen> with LiveVi
                     child: pickedFile != null
                         ? Image.network(pickedFile!.path, fit: BoxFit.cover)
                         : (existingUrl != null && existingUrl.isNotEmpty
-                            ? Image.network(existingUrl, fit: BoxFit.cover)
+                            ? Image.network(displayImage(existingUrl,480), fit: BoxFit.cover)
                             : const Column(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
@@ -342,7 +351,6 @@ class _MenuManagementScreenState extends State<MenuManagementScreen> with LiveVi
 
                       final data={'name':nameCtrl.text.trim(),'description':descCtrl.text.trim(),'price':price,
                         'category':cat,if(finalUrl!=null && finalUrl.isNotEmpty)'imageUrl':finalUrl};
-                      final path='/restaurants/${_restaurant!.id}/menu';
                       if(item==null){await _apiService.dio.post(path,data:data);}
                       else{await _apiService.dio.put('$path/${item.id}',data:data);}
                       if(mounted)await _loadData();
