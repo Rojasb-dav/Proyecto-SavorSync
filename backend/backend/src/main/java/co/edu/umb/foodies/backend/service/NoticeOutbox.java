@@ -63,7 +63,7 @@ public class NoticeOutbox {
               AND (p.silencio_hasta IS NULL OR p.silencio_hasta<=NOW())
               AND ((u.is_active=1 AND u.email_verified=1) OR (a.is_active=1 AND a.email_verified=1))
               AND (e.canal='email' OR (d.baja IS NULL AND s.activa=1 AND s.expires_at>NOW()))
-              AND (c.recurso IS NULL OR c.recurso<>'post' OR EXISTS (
+              AND (c.recurso IS NULL OR c.recurso NOT IN ('post','review_reply') OR EXISTS (
                 SELECT 1 FROM publicaciones b JOIN clientes author ON author.id=b.cliente_id
                 WHERE b.id=c.recurso_id AND b.deleted_at IS NULL AND b.estado='publicada' AND b.es_publica=1 AND author.email_verified=1 AND author.is_active=1
                   AND (author.private_account=0 OR author.id=c.cliente_id OR EXISTS (

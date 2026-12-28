@@ -6,10 +6,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import lombok.RequiredArgsConstructor;
 
-/** Explicit opt-in. Security codes are dispatched separately, never through the outbox. */
+/** On unless APP_NOTICES_EMAIL=false. Each account decides per type in its preferences. Security codes are dispatched separately, never through the outbox. */
 @Component
 @Profile("!test")
-@ConditionalOnProperty(name="app.notices.email",havingValue="true")
+@ConditionalOnProperty(name="app.notices.email",havingValue="true",matchIfMissing=true)
 @RequiredArgsConstructor
 public class NoticeEmailTransport implements NoticeOutbox.Transport {
     private final JdbcTemplate db;
@@ -23,18 +23,47 @@ public class NoticeEmailTransport implements NoticeOutbox.Transport {
             ?"SELECT email FROM empleados WHERE id=? AND is_active=1 AND email_verified=1"
             :"SELECT email FROM clientes WHERE id=? AND is_active=1 AND email_verified=1",String.class,item.account());
         if(recipients.size()!=1)return DeliveryEvents.Result.REJECTED;
-        return dispatch(recipients.get(0),item.resource(),brevo);
+        return dispatch(recipients.get(0),item.resource(),detail(item),brevo);
     }
 
-    static DeliveryEvents.Result dispatch(String address,String resource,SecurityEmailProvider provider){
+    /** Datos propios del destinatario; el radicado y el estado se leen al enviar. */
+    private String detail(NoticeOutbox.Envelope item){
+        String sql=switch(java.util.Objects.toString(item.resource(),"")){
+            case "pqrs" -> "SELECT id a,estado b,'' c FROM pqrs WHERE id=?"+(item.staff()?"":" AND cliente_id=?");
+            case "reservation" -> """
+                SELECT t.nombre a,r.estado b,CONCAT(DATE_FORMAT(r.fecha_reserva,'%d/%m/%Y'),' ',TIME_FORMAT(r.hora_reserva,'%H:%i')) c
+                FROM reservas r JOIN restaurantes t ON t.id=r.restaurante_id WHERE r.id=? AND ? IN (r.cliente_id,t.owner_id)
+                """;
+            default -> null;
+        };
+        if(sql==null)return "";
+        Object[] keys=item.staff()?new Object[]{item.resourceId()}:new Object[]{item.resourceId(),item.account()};
+        return db.query(sql,(row,n)->"pqrs".equals(item.resource())
+            ?caseText(row.getString("a"),row.getString("b"))
+            :bookingText(row.getString("a"),row.getString("c"),row.getString("b")),keys).stream().findFirst().orElse("");
+    }
+
+    static String caseText(String id,String state){
+        return "Radicado: "+id+"\nEstado: "+state.replace('_',' ')+"\n\n";
+    }
+    static String bookingText(String venue,String when,String state){
+        return "Reserva en "+venue+" para el "+when+"\nEstado: "+state+"\n\n";
+    }
+
+    static DeliveryEvents.Result dispatch(String address,String resource,String detail,SecurityEmailProvider provider){
         String subject=switch(java.util.Objects.toString(resource,"")){
             case "pqrs" -> "Actualización de tu solicitud";
-            case "reservation","reserva" -> "Actualización de reserva";
-            case "restaurant","restaurante" -> "Actualización del establecimiento";
+            case "reservation" -> "Actualización de reserva";
+            case "restaurant" -> "Actualización del establecimiento";
+            case "approval" -> "Tu establecimiento está activo";
             case "post" -> "Nueva actividad en publicaciones";
+            case "review_reply" -> "Un restaurante respondió tu reseña";
+            case "moderation" -> "Aviso de moderación";
+            case "team" -> "Novedad de equipo e invitaciones";
+            case "report" -> "Contenido pendiente de revisión";
             default -> "Nueva actividad en SavorSync";
         };
-        var delivery=provider.send(new SecurityEmailEvent(address,subject,
+        var delivery=provider.send(new SecurityEmailEvent(address,subject,detail+
             "Abre SavorSync e inicia sesión para consultar tu bandeja de notificaciones. Puedes cambiar las preferencias en Configuración."));
         return switch(delivery){
             case ACCEPTED -> DeliveryEvents.Result.ACCEPTED;
