@@ -124,6 +124,7 @@ public class StaffController {
            "reports",db.queryForList("""
                SELECT r.id,r.estado,UNIX_TIMESTAMP(r.created_at) epoch,
                 (SELECT a.notas FROM acciones_moderacion a WHERE a.reporte_id=r.id AND a.accion='escalado' LIMIT 1) escalamiento,
+                p.estado estado_publicacion,
                 (SELECT COUNT(*) FROM sanciones_cliente s WHERE s.cliente_id=COALESCE(p.cliente_id,m.cliente_id)) sanciones,r.motivo,r.descripcion,r.tipo_contenido,r.created_at,
                 COALESCE(IF(p.deleted_at IS NULL,p.contenido,NULL),IF(cp.deleted_at IS NULL,m.contenido,NULL),l.nombre) contenido,
                 CASE WHEN m.id IS NOT NULL AND (SELECT COUNT(*) FROM comentarios d
@@ -151,6 +152,9 @@ public class StaffController {
         if(action==null||!Set.of("aprobado","oculto","eliminado","advertido","baneado","escalado").contains(action)||
             body.note()==null||body.note().isBlank()||body.note().length()>1000)
             throw new ResponseStatusException(BAD_REQUEST);
+        // Mismo orden de bloqueo que un reporte nuevo: primero la publicación y después sus reportes.
+        for(String post:db.queryForList("SELECT contenido_id FROM reportes_contenido WHERE id=? AND tipo_contenido='publicacion'",String.class,id))
+            db.queryForList("SELECT id FROM publicaciones WHERE id=? FOR UPDATE",post);
         var rows=db.queryForList("SELECT estado,tipo_contenido,contenido_id FROM reportes_contenido WHERE id=? AND estado IN ('pendiente','revisado') FOR UPDATE",id);
         if(rows.isEmpty())throw new ResponseStatusException(CONFLICT);
         var report=rows.get(0);
@@ -211,5 +215,19 @@ public class StaffController {
         db.update("INSERT INTO acciones_moderacion(id,empleado_id,reporte_id,accion,notas) VALUES(UUID(),?,?,?,?)",
                   user.getName(),id,action,body.note().trim());
         db.update("UPDATE reportes_contenido SET estado='resuelto' WHERE id=?",id);
+        if(type.equals("publicacion"))settle(user.getName(),item,action,body.note().trim(),admin);
+    }
+
+    /** Una decisión sobre la publicación cierra sus demás reportes; los escalados siguen siendo de administración. */
+    private void settle(String staff,String post,String action,String note,boolean admin){
+        String open="tipo_contenido='publicacion' AND contenido_id=? AND (estado='pendiente' OR ? AND estado='revisado')";
+        if(Set.of("aprobado","oculto","eliminado").contains(action)){
+            db.update("INSERT INTO acciones_moderacion(id,empleado_id,reporte_id,accion,notas) SELECT UUID(),?,id,?,? FROM reportes_contenido WHERE "+open,
+                staff,action,note,post,admin);
+            db.update("UPDATE reportes_contenido SET estado='resuelto' WHERE "+open,post,admin);
+        } else if(db.queryForList("SELECT id FROM reportes_contenido WHERE "+open+" LIMIT 1",post,true).isEmpty()){
+            // Se sancionó por el último reporte abierto: nadie más podría sacarla de revisión.
+            db.update("UPDATE publicaciones SET estado='oculta',es_publica=0 WHERE id=? AND estado='en_revision'",post);
+        }
     }
 }

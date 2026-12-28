@@ -100,10 +100,25 @@ public class CommunityController {
                 INSERT INTO reportes_contenido(id,reporter_id,tipo_contenido,contenido_id,motivo,descripcion)
                 VALUES(?,?,?,?,?,?)
                 """, reportId,actor.getName(),body.type(),body.id(),body.reason().trim(),body.detail());
+        boolean held="publicacion".equals(body.type()) && holdForReview(body.id());
         db.update("""
                 INSERT INTO notificaciones_empleado(id,empleado_id,tipo,titulo,mensaje,canal,recurso,recurso_id)
-                SELECT UUID(),id,'nuevo_reporte','Nuevo reporte','Hay contenido pendiente de revisión','in_app','report',?
+                SELECT UUID(),id,?,?,?,'in_app','report',?
                 FROM empleados WHERE is_active=1 AND email_verified=1
-                """,reportId);
+                """,held?"publicacion_revision":"nuevo_reporte",held?"Publicación en revisión":"Nuevo reporte",
+                held?"Tres personas distintas la reportaron y salió del feed. Decide si se restaura."
+                    :"Hay contenido pendiente de revisión",reportId);
+    }
+
+    private static final int REPORTERS_TO_HOLD=3;
+
+    /** La publicación ya está bloqueada por report(). FOR SHARE lee los reportes confirmados mientras se esperaba. */
+    private boolean holdForReview(String post) {
+        Integer people=db.queryForObject("""
+                SELECT COUNT(DISTINCT reporter_id) FROM reportes_contenido
+                WHERE tipo_contenido='publicacion' AND contenido_id=? AND estado<>'resuelto' FOR SHARE
+                """,Integer.class,post);
+        return people>=REPORTERS_TO_HOLD &&
+                db.update("UPDATE publicaciones SET estado='en_revision' WHERE id=? AND estado='publicada'",post)==1;
     }
 }
