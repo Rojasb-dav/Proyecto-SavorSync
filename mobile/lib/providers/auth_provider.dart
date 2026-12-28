@@ -107,6 +107,7 @@ class AuthProvider extends ChangeNotifier {
   }
 
   Future<bool> register({
+    bool acceptedTerms = false,
     required String email,
     required String username,
     required String password,
@@ -117,6 +118,7 @@ class AuthProvider extends ChangeNotifier {
     _setLoading(true);
     try {
       final challenge = await _authService.register(
+        acceptedTerms:acceptedTerms,
         email: email,
         username: username,
         password: password,

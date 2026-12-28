@@ -60,6 +60,11 @@ public class Pqrs {
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;
 
+    @org.hibernate.annotations.Formula("UNIX_TIMESTAMP(created_at)")
+    private Long createdEpoch;
+    @Transient private String customerLabel;
+    @Transient private String agentLabel;
+
     @Column(name = "updated_at")
     private LocalDateTime updatedAt;
 

@@ -38,6 +38,8 @@ public class AuthController {
     @PostMapping("/register")
     public ResponseEntity<RegistrationResponse> register(@Valid @RequestBody RegisterRequest request,
                                                           HttpServletRequest httpRequest) {
+        if(!"DEMO-2026-01".equals(request.getAcceptedTerms()))
+            throw new org.springframework.web.server.ResponseStatusException(HttpStatus.BAD_REQUEST,"Revisa y acepta la versión vigente de los términos");
         return ResponseEntity.status(HttpStatus.ACCEPTED).cacheControl(CacheControl.noStore())
                 .body(authService.register(request, httpRequest));
     }

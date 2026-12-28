@@ -20,9 +20,11 @@ void main() {
 
   late TokenStorage storage;
 
-  setUp(() {
+  setUp(() async {
     SharedPreferences.setMockInitialValues({});
     storage = TokenStorage();
+    // Native vault state is independent of the preference mock.
+    await storage.clear();
   });
 
   test('Google sign-in is unavailable until the server verifies Google identity',
@@ -60,6 +62,7 @@ void main() {
       final registering = request.path == '/auth/register';
       if (registering) {
         expect(request.data['role'], 'restaurant_admin');
+        expect(request.data['acceptedTerms'], 'DEMO-2026-01');
       } else {
         expect(request.path, '/auth/email/verification');
         expect(request.data['challengeId'], 'initial-challenge');
@@ -76,6 +79,7 @@ void main() {
       email: 'cuenta@example.test',
       username: 'cuenta',
       password: 'a-test-password',
+      acceptedTerms: true,
       requestedRole: 'restaurant_admin',
     );
 

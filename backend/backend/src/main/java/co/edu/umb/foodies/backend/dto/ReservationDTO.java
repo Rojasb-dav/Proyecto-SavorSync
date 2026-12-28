@@ -27,6 +27,8 @@ public class ReservationDTO {
     private LocalTime horaReserva;
     private String estado;
     private String notas;
+    private String entryCode;
+    private boolean admitted;
     private LocalDateTime createdAt;
 
     public static ReservationDTO from(Reservation r, Restaurant rest, User user) {
@@ -42,6 +44,7 @@ public class ReservationDTO {
                 .horaReserva(r.getHoraReserva())
                 .estado(r.getEstado() != null ? r.getEstado().name() : "pendiente")
                 .notas(r.getNotas())
+                .admitted(r.getEnteredAt()!=null)
                 .createdAt(r.getCreatedAt())
                 .build();
     }

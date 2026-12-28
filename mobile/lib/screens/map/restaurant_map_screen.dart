@@ -23,6 +23,7 @@ class _RestaurantMapScreenState extends State<RestaurantMapScreen> {
   RestaurantModel? _selectedRestaurant;
   Position? _currentPosition;
   String? _locationIssue;
+  bool _tileError=false;
   void _explain(String text) {
     if(mounted)setState(()=>_locationIssue=text);
   }
@@ -46,7 +47,7 @@ class _RestaurantMapScreenState extends State<RestaurantMapScreen> {
         permission = await Geolocator.requestPermission();
         if (permission == LocationPermission.denied) { _explain('Ubicación denegada. Distancias no disponibles.');return; }
       }
-      if (permission == LocationPermission.deniedForever) { _explain('Sin permiso de ubicación.');return; }
+      if (permission == LocationPermission.deniedForever) { _explain('Acceso bloqueado. Habilita la ubicación en Ajustes.');return; }
 
       final pos = await Geolocator.getCurrentPosition(locationSettings:const LocationSettings(timeLimit:Duration(seconds:10)));
       if (mounted) {
@@ -186,6 +187,9 @@ class _RestaurantMapScreenState extends State<RestaurantMapScreen> {
                   if (const bool.fromEnvironment('LOCAL_DEMO') == false) TileLayer(
                     urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                     userAgentPackageName: 'co.edu.umb.savorsync',
+                    errorTileCallback:(_,__,___){
+                      if(mounted&&!_tileError)setState(()=>_tileError=true);
+                    },
                   ),
                   if (routePoints.isNotEmpty)
                     PolylineLayer(
@@ -203,6 +207,8 @@ class _RestaurantMapScreenState extends State<RestaurantMapScreen> {
 
               if(const bool.fromEnvironment('LOCAL_DEMO'))const Positioned(
                 left:12,top:86,child:Material(child:Text('Mapa local · fondo sin conexión'))),
+              if(_tileError)const Positioned(top:88,left:12,right:12,child:Material(
+                child:Padding(padding:EdgeInsets.all(8),child:Text('Fondo del mapa no disponible. Comprueba tu conexión.')))),
               if(_locationIssue!=null)Positioned(bottom:12,left:8,right:80,
                 child:Material(child:TextButton(onPressed:_initUserLocation,child:Text('$_locationIssue Reintentar')))),
               // Barra superior
@@ -240,7 +246,7 @@ class _RestaurantMapScreenState extends State<RestaurantMapScreen> {
                                 const Icon(Icons.gps_fixed_rounded, size: 14, color: Colors.blue),
                                 const SizedBox(width: 6),
                                 Text(
-                                  _currentPosition != null ? 'Mi Ubicación GPS' : 'Obteniendo GPS...',
+                                  _currentPosition != null ? 'Mi ubicación GPS' : _locationIssue!=null?'Sin ubicación':'Obteniendo GPS…',
                                   style: const TextStyle(color: Colors.blue, fontWeight: FontWeight.bold, fontSize: 11),
                                 ),
                               ],

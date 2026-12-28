@@ -48,6 +48,18 @@ class ApiService {
               req.path=='/social/privacy'||req.path.startsWith('/staff/')||req.path=='/auth/logout')){
             try{await invalidatePublicFeed();}catch(_){offlineFeed=false;}
           }
+          final requestToken=req.extra[_requestToken];
+          if(requestToken is String) {
+            try {
+              if(await _tokenStorage.getToken()!=requestToken) {
+                handler.reject(DioException(requestOptions:req,type:DioExceptionType.cancel));
+                return;
+              }
+            }catch(_){
+              handler.reject(DioException(requestOptions:req,type:DioExceptionType.cancel));
+              return;
+            }
+          }
           handler.next(response);
         },
         onError: (error, handler) async {

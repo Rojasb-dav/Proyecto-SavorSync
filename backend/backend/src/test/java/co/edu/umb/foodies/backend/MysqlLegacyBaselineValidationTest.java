@@ -58,7 +58,7 @@ class MysqlLegacyBaselineValidationTest {
                 assertThat(count(statement, "seguidores", schema)).isEqualTo(1);
                 assertThat(count(statement, "reservas", schema)).isEqualTo(1);
                 assertThat(count(statement, "tokens_recuperacion", schema)).isZero();
-                assertThat(count(statement, "flyway_schema_history", schema)).isEqualTo(9);
+                assertThat(count(statement, "flyway_schema_history", schema)).isEqualTo(11);
 
                 try (ResultSet requestedRole = statement.executeQuery(
                         "SELECT requested_role FROM account_identity_registry "
@@ -87,7 +87,7 @@ class MysqlLegacyBaselineValidationTest {
                         "SELECT COUNT(*) FROM information_schema.tables "
                                 + "WHERE table_schema = '" + schema + "' AND table_type = 'BASE TABLE'")) {
                     tables.next();
-                    assertThat(tables.getInt(1)).isEqualTo(38);
+                    assertThat(tables.getInt(1)).isEqualTo(44);
                 }
             }
         } finally {

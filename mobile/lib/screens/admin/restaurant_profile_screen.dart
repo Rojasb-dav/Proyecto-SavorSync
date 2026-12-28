@@ -1,3 +1,4 @@
+import '../../core/utils/business_labels.dart';
 import 'dart:async';
 import 'offer_dialog.dart';
 import '../../core/services/live_sync.dart';
@@ -139,7 +140,13 @@ class _OperationState extends State<RestaurantProfileScreen> with LiveView<Resta
           ]),
           ExpansionTile(title:const Text('Reseñas públicas'),children:[
             for(final p in data!['reviews'])ListTile(title:Text('${p["calificacion"]} de 5 · ${p["contenido"]}'),
-              subtitle:Text([for(final r in data!['replies'])if(r['publicacion_id']==p['id'])r['respuesta']].join()),
+              subtitle:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                for(final r in data!['replies'])if(r['publicacion_id']==p['id'])Text(r['respuesta']),
+                if((data!['replyHistory'] as List?)?.any((h)=>h['publicacion_id']==p['id'])==true)
+                  ExpansionTile(title:const Text('Respuestas anteriores'),children:[
+                    for(final h in data!['replyHistory'])if(h['publicacion_id']==p['id'])
+                      ListTile(title:Text(h['respuesta']),subtitle:Text(businessTime(h['fecha'])))])
+              ]),
               trailing:IconButton(icon:const Icon(Icons.reply),tooltip:'Responder públicamente',onPressed:()async{
                 final v=await form('Respuesta pública',{'text':'Respuesta de hasta 500 caracteres'});
                 if(v!=null&&mounted) refresh(()=>api.dio.put('$path/reviews/${p["id"]}',data:v));

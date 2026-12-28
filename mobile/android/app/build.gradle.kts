@@ -5,6 +5,10 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+val signingKeys = listOf("SAVORSYNC_KEYSTORE", "SAVORSYNC_STORE_PASSWORD", "SAVORSYNC_KEY_ALIAS", "SAVORSYNC_KEY_PASSWORD")
+val signingValues = signingKeys.map { System.getenv(it) }
+val releaseReady = signingValues.all { !it.isNullOrBlank() } && file(signingValues[0]!!).isFile
+
 android {
     namespace = "co.edu.umb.savorsync"
     compileSdk = 36
@@ -27,12 +31,24 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (releaseReady) create("distribution") {
+            storeFile = file(signingValues[0]!!)
+            storePassword = signingValues[1]
+            keyAlias = signingValues[2]
+            keyPassword = signingValues[3]
+        }
+    }
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("distribution")
         }
+    }
+}
+
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+    doFirst {
+        check(releaseReady) { "Firma release obligatoria. Define " + signingKeys.joinToString() + " en una sesión privada." }
     }
 }
 

@@ -9,6 +9,8 @@ import '../../core/constants/text_styles.dart';
 import '../../providers/auth_provider.dart';
 import 'email_verification_screen.dart';
 
+import '../settings/academic_settings.dart';
+
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
 
@@ -17,6 +19,7 @@ class RegisterScreen extends StatefulWidget {
 }
 
 class _RegisterScreenState extends State<RegisterScreen> {
+  bool acceptedTerms=false;
   final _formKey = GlobalKey<FormState>();
   final _fullNameCtrl = TextEditingController();
   final _usernameCtrl = TextEditingController();
@@ -72,7 +75,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
     final auth = context.read<AuthProvider>();
+    if(!acceptedTerms)return;
     final ok = await auth.register(
+      acceptedTerms:acceptedTerms,
       email: _emailCtrl.text.trim(),
       username: _usernameCtrl.text.trim(),
       password: _passwordCtrl.text,
@@ -229,10 +234,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   ),
                 ),
                 const SizedBox(height: 24),
+                TextButton(onPressed:()=>showAcademicTerms(context),child:const Text('Leer términos y política de privacidad')),
+                CheckboxListTile(value:acceptedTerms,onChanged:(v)=>setState(()=>acceptedTerms=v==true),
+                  title:const Text('Acepto los términos y la política de privacidad de la demo')),
                 _animated(
                   delay: 380,
                   child: ElevatedButton(
-                    onPressed: auth.loading ? null : _submit,
+                    onPressed: auth.loading || !acceptedTerms ? null : _submit,
                     child: auth.loading
                         ? const SizedBox(
                             width: 22,

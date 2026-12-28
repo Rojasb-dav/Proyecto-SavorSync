@@ -36,7 +36,7 @@ public class InboxSettings {
     private String owner(HttpServletRequest r) {return staff(r) ? "empleado_id" : "cliente_id";}
     private List<String> types(HttpServletRequest r) {
         return staff(r) ? List.of("nuevo_reporte","nuevo_restaurante","escalamiento","nueva_pqrs")
-            : List.of("like","comentario","seguidor","respuesta_resena","promocion","reserva","pqrs");
+            : List.of("like","comentario","seguidor","respuesta_resena","promocion","reserva","pqrs","equipo","moderacion");
     }
     private List<String> channels(HttpServletRequest r) {
         return staff(r) ? List.of("in_app","email") : List.of("in_app","email","push");

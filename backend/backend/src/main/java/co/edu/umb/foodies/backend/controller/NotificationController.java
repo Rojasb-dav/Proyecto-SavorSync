@@ -49,7 +49,7 @@ public class NotificationController {
         }
         if (internal(request)) return ResponseEntity.ok(db.queryForList("""
             SELECT id,empleado_id AS userId,tipo AS `type`,titulo AS title,mensaje AS body,
-                   evento AS eventId,recurso AS resource,recurso_id AS resourceId,leida AS `read`,created_at AS createdAt
+                   evento AS eventId,recurso AS resource,recurso_id AS resourceId,leida AS `read`,created_at AS createdAt,UNIX_TIMESTAMP(created_at) AS createdEpoch
             FROM notificaciones_empleado WHERE archivada=0 AND empleado_id=? ORDER BY created_at DESC,id
             """,owner));
         var items=notificationRepository.findByClienteId(owner);

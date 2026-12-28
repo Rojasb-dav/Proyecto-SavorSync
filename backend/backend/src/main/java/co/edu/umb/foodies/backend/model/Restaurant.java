@@ -17,6 +17,10 @@ import java.util.UUID;
 @Builder
 public class Restaurant {
 
+    @Transient
+    @com.fasterxml.jackson.annotation.JsonProperty(access=com.fasterxml.jackson.annotation.JsonProperty.Access.WRITE_ONLY)
+    private String decisionReason;
+
     public enum RestaurantStatus {
         borrador, pendiente, activo, suspendido
     }
@@ -91,6 +95,10 @@ public class Restaurant {
 
     @Column(name="image_url",length=500)
     private String imageUrl;
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Column(name="aforo",columnDefinition="smallint unsigned",insertable=false,updatable=false)
+    private Integer capacity;
 
     @PrePersist
     public void prePersist() {

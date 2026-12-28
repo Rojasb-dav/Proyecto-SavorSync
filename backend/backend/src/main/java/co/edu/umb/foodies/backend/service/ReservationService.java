@@ -35,8 +35,14 @@ public class ReservationService {
 
     @Transactional(readOnly = true)
     public List<ReservationDTO> getClientReservations(String clientId) {
-        return reservationRepository.findByClienteId(clientId).stream()
-                .map(this::convertToDTO).collect(Collectors.toList());
+        return reservationRepository.findByClienteId(clientId).stream().map(r -> {
+            var dto=convertToDTO(r);
+            if(r.getEstado()==Reservation.ReservationStatus.confirmada && r.getEnteredAt()==null &&
+                    r.getFechaReserva().atTime(r.getHoraReserva()).plusMinutes(30)
+                    .isAfter(LocalDateTime.now(java.time.ZoneId.of("America/Bogota"))))
+                dto.setEntryCode(r.getEntryCode());
+            return dto;
+        }).toList();
     }
 
     @Transactional(readOnly = true)
@@ -69,36 +75,47 @@ public class ReservationService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Restaurante no encontrado"));
 
         if (restaurant.getStatus() != Restaurant.RestaurantStatus.activo || restaurant.getDeactivatedAt() != null) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "El restaurante no está activo para recibir reservas");
+            throw new BookingFailure(HttpStatus.CONFLICT,"VENUE_INACTIVE","El restaurante no está activo para recibir reservas");
         }
 
         if (reservation.getFechaReserva()==null || reservation.getHoraReserva()==null || !future(reservation)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Selecciona una fecha y hora futuras");
+            throw new BookingFailure(HttpStatus.BAD_REQUEST,"INVALID_TIME","Selecciona una fecha y hora futuras");
         }
 
         if (reservation.getNumPersonas() == null || reservation.getNumPersonas() < 1 || reservation.getNumPersonas() > 127) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La reserva debe ser para entre 1 y 127 personas");
+            throw new BookingFailure(HttpStatus.BAD_REQUEST,"PARTY_SIZE","La reserva debe ser para entre 1 y 127 personas");
         }
 
         int dayOfWeek = reservation.getFechaReserva().getDayOfWeek().getValue() % 7; // Domingo=0 en el modelo
         Integer special=restaurantScheduleRepository.special(restaurant.getId(),reservation.getFechaReserva(),reservation.getHoraReserva());
         if (Integer.valueOf(0).equals(special))
-            throw new ResponseStatusException(HttpStatus.CONFLICT,"El horario especial no permite esta reserva");
+            throw new BookingFailure(HttpStatus.CONFLICT,"SPECIAL_HOURS","El horario especial no permite esta reserva");
         RestaurantSchedule schedule = Integer.valueOf(1).equals(special) ? null :
                 restaurantScheduleRepository.findByRestaurantIdAndDayOfWeek(restaurant.getId(), dayOfWeek).orElse(null);
 
         if (schedule != null) {
             if (Boolean.TRUE.equals(schedule.getIsClosed())) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "El restaurante se encuentra cerrado ese día");
+                throw new BookingFailure(HttpStatus.CONFLICT,"CLOSED_DAY","El restaurante se encuentra cerrado ese día");
             }
             if (schedule.getOpeningTime() != null && reservation.getHoraReserva().isBefore(schedule.getOpeningTime())) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "La reserva es anterior al horario de apertura");
+                throw new BookingFailure(HttpStatus.CONFLICT,"BEFORE_OPEN","La reserva es anterior al horario de apertura");
             }
             if (schedule.getClosingTime() != null && reservation.getHoraReserva().isAfter(schedule.getClosingTime())) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "La reserva es posterior al horario de cierre");
+                throw new BookingFailure(HttpStatus.CONFLICT,"AFTER_CLOSE","La reserva es posterior al horario de cierre");
             }
         }
 
+        // The restaurant write lock serializes admission, capacity changes and bookings.
+        var start = reservation.getHoraReserva().withMinute(0).withSecond(0).withNano(0);
+        if(restaurant.getCapacity()!=null) {
+            long used=reservationRepository.lockedSeats(restaurant.getId(),reservation.getFechaReserva(),
+                    start,start.plusMinutes(59).plusSeconds(59)).stream().mapToLong(Number::longValue).sum();
+            if(used+reservation.getNumPersonas()>restaurant.getCapacity())
+                throw new BookingFailure(HttpStatus.CONFLICT,"CAPACITY_EXCEEDED","Sin cupos suficientes en esta hora",Math.max(0L,restaurant.getCapacity()-used));
+        }
+        byte[] reference=new byte[10];
+        new java.security.SecureRandom().nextBytes(reference);
+        reservation.setEntryCode(java.util.HexFormat.of().withUpperCase().formatHex(reference));
         reservation.setId(UUID.randomUUID().toString());
         reservation.setClienteId(clientId);
         reservation.setEstado(Reservation.ReservationStatus.pendiente);
@@ -155,7 +172,7 @@ public class ReservationService {
         boolean confirmed = previous == Reservation.ReservationStatus.confirmada;
         boolean upcoming = future(r);
         boolean eligible = switch(next) {
-            case cancelada -> (pending || confirmed) && upcoming;
+            case cancelada -> (pending || confirmed) && upcoming && r.getEnteredAt()==null;
             case confirmada -> !customer && pending && upcoming && restaurant.getDeactivatedAt()==null;
             case completada -> !customer && confirmed && !upcoming;
             default -> false;

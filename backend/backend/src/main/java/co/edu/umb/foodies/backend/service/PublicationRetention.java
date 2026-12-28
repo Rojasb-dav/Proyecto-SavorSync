@@ -26,6 +26,7 @@ public class PublicationRetention {
         for(String id:ids) {
             db.update("DELETE FROM revisiones_publicacion WHERE publicacion_id=?",id);
             db.update("DELETE FROM imagenes_publicacion WHERE publicacion_id=?",id);
+            db.update("DELETE FROM historial_respuesta WHERE publicacion_id=?",id);
             db.update("DELETE FROM respuestas_resena WHERE publicacion_id=?",id);
             db.update("DELETE FROM likes WHERE publicacion_id=?",id);
             db.update("UPDATE comentarios SET estado='eliminado', contenido='' WHERE publicacion_id=?",id);

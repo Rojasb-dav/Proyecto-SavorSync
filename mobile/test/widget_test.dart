@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   testWidgets('App opens login when there is no stored session', (tester) async {
     SharedPreferences.setMockInitialValues({});
+    await TokenStorage().clear();
     await tester.pumpWidget(const SavorSyncApp());
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 1400));
@@ -22,6 +23,7 @@ void main() {
   testWidgets('Visitors can explore without sending a stored session',
       (tester) async {
     SharedPreferences.setMockInitialValues({});
+    await TokenStorage().clear();
     final calls = <String>[];
     final api = ApiService();
     final mock = InterceptorsWrapper(onRequest: (request, handler) {
@@ -63,6 +65,7 @@ void main() {
   testWidgets('App resumes pending restaurant verification on startup',
       (tester) async {
     SharedPreferences.setMockInitialValues({});
+    await TokenStorage().clear();
     await TokenStorage().savePendingVerification(
       email: 'restaurant@example.test',
       challengeId: 'pending-challenge',

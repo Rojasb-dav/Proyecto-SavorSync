@@ -75,6 +75,14 @@ public class User {
     @Column(name="private_account", nullable=false)
     private boolean privateAccount;
 
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Column(name="terminos_version",length=32,updatable=false)
+    private String termsVersion;
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Column(name="terminos_at",updatable=false)
+    private LocalDateTime termsAt;
+
     @PrePersist
     public void prePersist() {
         if (id == null) id = UUID.randomUUID().toString();

@@ -124,6 +124,8 @@ public class UserService {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "No puedes gestionar esta cuenta");
         }
         boolean activating = !Boolean.TRUE.equals(user.getIsActive());
+        if(activating && userRepository.pendingSanctions(targetId)>0)
+            throw new ResponseStatusException(HttpStatus.CONFLICT,"Suspensión vigente");
         user.setIsActive(activating);
         User saved = userRepository.save(user);
         if (!activating) {
@@ -136,6 +138,7 @@ public class UserService {
     public void deleteUser(String targetId) {
         User user = userRepository.findByIdForUpdate(targetId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Usuario no encontrado"));
+        userRepository.keepInactive(targetId);
         user.setIsActive(false);
         revokeClientAccess(targetId);
     }

@@ -69,6 +69,7 @@ class AuthService {
   }
 
   Future<RegistrationChallenge> register({
+    bool acceptedTerms=false,
     required String email,
     required String username,
     required String password,
@@ -85,6 +86,7 @@ class AuthService {
           'password': password,
           'fullName': fullName?.trim() ?? username.trim(),
           'role': requestedRole,
+          if(acceptedTerms) 'acceptedTerms':'DEMO-2026-01',
         },
       );
       final challenge = RegistrationChallenge.fromJson(

@@ -24,7 +24,9 @@ class NotificationModel {
   factory NotificationModel.fromJson(Map<String, dynamic> json) {
     DateTime dt = DateTime.now();
     final rawCreated = json['createdAt'] ?? json['created_at'];
-    if (rawCreated is String) {
+    if(json['createdEpoch'] is num){
+      dt=DateTime.fromMillisecondsSinceEpoch(((json['createdEpoch'] as num)*1000).round(),isUtc:true);
+    } else if (rawCreated is String) {
       dt = DateTime.tryParse(rawCreated) ?? DateTime.now();
     }
 

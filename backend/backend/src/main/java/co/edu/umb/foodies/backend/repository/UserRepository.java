@@ -12,6 +12,13 @@ import java.util.Optional;
 
 @Repository
 public interface UserRepository extends JpaRepository<User, String> {
+    @Query(value="SELECT COUNT(*) FROM sanciones_cliente WHERE cliente_id=:id AND finalizada_at IS NULL",nativeQuery=true)
+    int pendingSanctions(@Param("id") String id);
+
+    @org.springframework.data.jpa.repository.Modifying
+    @Query(value="UPDATE clientes SET bloqueo_temporal=0 WHERE id=:id",nativeQuery=true)
+    void keepInactive(@Param("id") String id);
+
     Optional<User> findByEmail(String email);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

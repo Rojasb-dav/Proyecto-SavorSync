@@ -21,6 +21,11 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(ResponseStatusException.class)
     public ResponseEntity<Map<String, Object>> handleResponseStatus(ResponseStatusException exception) {
         int status = exception.getStatusCode().value();
+        if(exception instanceof co.edu.umb.foodies.backend.service.BookingFailure failure){
+            var payload=new java.util.HashMap<>(body(status,failure.code,failure.getReason()));
+            if(failure.available!=null)payload.put("available",failure.available);
+            return ResponseEntity.status(status).body(payload);
+        }
         String code = switch (status) {
             case 400 -> "VALIDATION_ERROR";
             case 401 -> "AUTHENTICATION_REQUIRED";

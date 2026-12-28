@@ -24,7 +24,7 @@ public class Notification {
         respuesta_resena,
         promocion,
         reserva,
-        pqrs
+        pqrs, equipo, moderacion
     }
 
     public enum Channel {
@@ -43,7 +43,7 @@ public class Notification {
     @JsonProperty("type")
     @JsonAlias({"tipo", "type"})
     @Enumerated(EnumType.STRING)
-    @Column(name = "tipo", nullable = false, columnDefinition = "ENUM('like','comentario','seguidor','respuesta_resena','promocion','reserva','pqrs')")
+    @Column(name = "tipo", nullable = false, columnDefinition = "ENUM('like','comentario','seguidor','respuesta_resena','promocion','reserva','pqrs','equipo','moderacion')")
     private NotificationType type;
 
     @JsonProperty("title")
@@ -80,6 +80,9 @@ public class Notification {
 
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;
+
+    @org.hibernate.annotations.Formula("UNIX_TIMESTAMP(created_at)")
+    private Long createdEpoch;
 
     @PrePersist
     public void prePersist() {

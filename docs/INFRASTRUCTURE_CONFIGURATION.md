@@ -1,5 +1,38 @@
 # Configuración de infraestructura
 
+## Laboratorio DEMO-06.3
+
+Flyway V11 añade bloqueo temporal atribuible, responsable y justificación de cierre, bitácora de locales, cargo y permiso en el historial de equipos, y tipos de aviso. No reconstruye motivos anteriores. V1–V10 continúan inmutables. V11 solo está habilitada para ensayo sobre copias sintéticas locales. En MySQL usar utf8mb4_unicode_ci para el recorrido completo por la incompatibilidad histórica de V5 con utf8mb4_0900_ai_ci.
+
+Verificar copia recuperable, recuentos y esquema de destino antes de migrar. En caso de fallo de DDL conservar la copia fallida para diagnóstico y recuperar en otro esquema con el backend V10 correspondiente. No apuntar el ejecutable V11 a V10 ni dar por transaccional el conjunto de DDL.
+
+El planificador utiliza America/Bogota. Al configurar o cambiar la frecuencia se establece el día siguiente como primer corte, sin prometer una hora exacta de entrega. La tarea horaria genera hasta el día anterior al corte. Repetir frecuencia conserva la fecha. Los cortes siguientes se calculan con una semana o un mes natural desde el anterior, ajustando al último día disponible si es preciso. La entrega por correo se verifica por separado.
+
+La guía y los límites de aceptación están en [DEMO-06.3](DEMO-06.3.md). No se requieren nuevas bibliotecas de informes, claves reales ni servicios externos para el ensayo.
+
+
+## DEMO-06.2 · entorno de aceptación separado
+
+El laboratorio local exige MySQL aislado, perfil test, Hibernate validate y la cadena V1–V10 sin seed de producción. V10 conserva las filas y los checksums previos. Aforo, ingreso, términos anteriores y datos demográficos quedan sin valor cuando no existe evidencia. Se asigna una referencia aleatoria a reservas pendientes y confirmadas previas. El DDL añade cinco tablas, doce relaciones y la acción de escalamiento. No asume reversión transaccional.
+
+1. Antes de actualizar, identificar esquema sintético, versión, intercalación y conteos. Detener escrituras en la copia. Exportar esquema, historial, datos y triggers. Probar restauración en un esquema distinto y comparar checksums y conteos. No reutilizar laboratorios históricos.
+2. Instalar desde vacío o actualizar la copia verificada usando el usuario de migración y `utf8mb4_unicode_ci`. La combinación histórica con `utf8mb4_0900_ai_ci` puede fallar en V5. No editar V5. Ejecutar validate, migrate y una segunda comprobación sin pendientes. Revisar claves, índices, triggers, registros y arranque Hibernate con el usuario DML.
+3. Si hay DDL parcial, aislar el esquema fallido y conservar su historial para diagnóstico. Recuperar la copia previa en otro esquema vacío. Arrancar V9 únicamente con esquema V9. No modificar checksums ni ejecutar repair. Evitar perder escrituras posteriores al corte.
+4. Para una demostración limpia futura usar otra base vacía y la misma cadena aprobada. Mantener seeder deshabilitado. Aprovisionar el primer administrador por consola privada mediante `--savorsync-bootstrap-admin` con el indicador temporal del runbook. Desactivar el indicador. Registrar las cuentas de demostración por los flujos oficiales, verificar correo y aprobar roles y locales por separado. No importar fixtures. Respaldar y probar recuperación antes de aceptar el corte. Este procedimiento no autoriza una operación remota.
+
+### Configuración pendiente del propietario
+
+| Orden | Servicio | Entrada privada y acción previa | Comprobación posterior |
+|---|---|---|---|
+| 1 | MySQL y servidor | Confirmar copia recuperable, CA, privilegios separados y aprobación del esquema. Mantener TLS, guard y Flyway separado de producción. | Validar historial, perfil, acceso por rol, memoria y arranque en frío. |
+| 2 | Brevo | Cuenta con remitente verificado y permiso de envío transaccional. Inyectar BREVO_API_KEY, BREVO_SENDER_EMAIL y BREVO_SENDER_NAME. Habilitar APP_NOTICES_EMAIL solo con autorización y canales elegidos. | Probar OTP, reenvío y un aviso en buzón propio, límites de cuota y no duplicación. El envío de avisos se separa del correo de seguridad. |
+| 3 | Cloudinary | Confirmar revocación de la clave expuesta. Inyectar CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY y CLOUDINARY_API_SECRET restringidos al servidor. | Usar un medio de prueba, comprobar propiedad, acceso y eliminación tras retención. Revisar cuota de transformación y almacenamiento. |
+| 4 | Firebase | Proyecto autorizado para mensajería únicamente. Configuración de aplicación Android co.edu.umb.savorsync, identidad de envío limitada del servidor, APP_PUSH_KEY y, si se aprueba push Web, configuración Web y VAPID. | Vincular con sesión real de prueba, revisar permisos, renovación, notificación, apertura y desvinculación. Falta SDK y entrega FCM. Mantener bandeja y WebSocket. |
+| 5 | Android y Web | Firma privada mediante SAVORSYNC_KEYSTORE, SAVORSYNC_STORE_PASSWORD, SAVORSYNC_KEY_ALIAS y SAVORSYNC_KEY_PASSWORD. No incluir en Git. Para distribución usar URL HTTPS y CORS exacto. | Comprobar compilación firmada solo después de autorización, CSP y dominios. Verificar permisos GPS y uso permitido de teselas antes de habilitar mapa en línea. |
+
+No activar facturación ni ampliar planes sin una decisión del propietario. Las pruebas locales usan datos sintéticos. En el dispositivo sin red no es posible retirar copias ya descargadas hasta recuperar conectividad. La caché de primera página pública sin posición tiene vigencia de una hora. El acceso Web utiliza sessionStorage, legible por scripts del origen. No ofrece aislamiento HttpOnly. Android requiere prueba de migración de la sesión y de pérdida de acceso a la clave del sistema.
+
+
 ## DEMO-06.1 · copia local V9
 
 El laboratorio usa `savorsync-demo03-qa-82a0c1b7` con red Docker `none`. El backend `savorsync-demo061-api` comparte únicamente esa red de loopback, perfil test, clave JWT efímera, correo deshabilitado y sin acceso a proveedores. El arranque valida con Hibernate y Flyway las bases sintéticas `foodies_demo061_clean_u` y `foodies_demo061_upgrade`. La API usa la segunda. El puente de prueba `backend/backend/build/accept-v7/relay9.cjs` admite `8080` para API y `web` para el cliente en 8081. Es material auxiliar de laboratorio. No distribuir el directorio build ni los recursos de automatización. Al reiniciar deberá iniciarse sesión nuevamente.

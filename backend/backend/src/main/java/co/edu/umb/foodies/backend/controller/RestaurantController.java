@@ -114,6 +114,8 @@ public class RestaurantController {
         if (body.getPriceRange() != null) r.setPriceRange(body.getPriceRange());
         if (body.getLatitude() != null) r.setLatitude(body.getLatitude());
         if (body.getLongitude() != null) r.setLongitude(body.getLongitude());
+        if(r.getStatus()==Restaurant.RestaurantStatus.borrador && request.isUserInRole("RESTAURANT_ADMIN"))
+            r.setStatus(Restaurant.RestaurantStatus.pendiente);
         requireRestaurantFields(r);
         return ResponseEntity.ok(r);
     }
@@ -134,12 +136,29 @@ public class RestaurantController {
         }
         Restaurant restaurant = lockRestaurant(id);
         requireNotDeactivated(restaurant);
-        if(status!=restaurant.getStatus() && status==Restaurant.RestaurantStatus.activo)
+        var old=restaurant.getStatus();
+        if(old==null||old==status)throw new ResponseStatusException(HttpStatus.CONFLICT,"Ya se registró esta decisión");
+        String action=switch(old){
+            case pendiente -> status==Restaurant.RestaurantStatus.activo?"aprobacion":status==Restaurant.RestaurantStatus.borrador?"rechazo":null;
+            case activo -> status==Restaurant.RestaurantStatus.suspendido?"suspension":null;
+            case suspendido -> status==Restaurant.RestaurantStatus.activo?"reactivacion":null;
+            default -> null;
+        };
+        if(action==null)throw new ResponseStatusException(HttpStatus.CONFLICT);
+        String reason=body.getDecisionReason()==null?"":body.getDecisionReason().trim();
+        if(reason.length()>500 || reason.isEmpty()&&!action.equals("aprobacion")) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        db.update("INSERT INTO decisiones_local(restaurante_id,empleado_id,anterior,decision,motivo) VALUES(?,?,?,?,?)",
+            id,request.getUserPrincipal().getName(),old.name(),action,reason.isEmpty()?"Solicitud aprobada":reason);
+        if(status==Restaurant.RestaurantStatus.activo)
             delivery.queue(co.edu.umb.foodies.backend.service.DeliveryEvents.Kind.APPROVAL,restaurant.getOwnerId(),id);
         if(status!=restaurant.getStatus() && status==Restaurant.RestaurantStatus.activo)
             db.update("INSERT INTO notificaciones_cliente(id,cliente_id,tipo,titulo,canal,recurso,recurso_id) VALUES(UUID(),?,'promocion','Establecimiento aprobado','in_app','approval',?)",restaurant.getOwnerId(),id);
+        else db.update("""
+            INSERT INTO notificaciones_cliente(id,cliente_id,tipo,titulo,mensaje,canal,recurso,recurso_id)
+            VALUES(UUID(),?,'moderacion',?,?,'in_app','restaurant',?)
+            """,restaurant.getOwnerId(),action.equals("rechazo")?"Solicitud devuelta":"Establecimiento suspendido",reason,id);
         restaurant.setStatus(status);
-        if (status == Restaurant.RestaurantStatus.activo) {
+        if (action.equals("aprobacion") && restaurant.getApprovedAt()==null && restaurant.getApprovedBy()==null) {
             restaurant.setApprovedBy(request.getUserPrincipal().getName());
             restaurant.setApprovedAt(LocalDateTime.now());
         }
@@ -158,6 +177,8 @@ public class RestaurantController {
         }
 
         if (restaurant.getDeactivatedAt() == null) {
+            if(request.isUserInRole("ADMIN_SISTEMA"))
+                db.update("INSERT INTO decisiones_local(restaurante_id,empleado_id,anterior,decision,motivo) VALUES(?,?,?,'desactivacion','Retiro administrativo')",id,request.getUserPrincipal().getName(),restaurant.getStatus().name());
             restaurant.setDeactivatedAt(LocalDateTime.now());
             restaurant.setStatus(Restaurant.RestaurantStatus.suspendido);
         }

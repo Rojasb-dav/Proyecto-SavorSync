@@ -1,3 +1,4 @@
+import '../../core/utils/business_labels.dart';
 import '../../core/services/live_sync.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -76,7 +77,7 @@ class _PqrsManagementScreenState extends State<PqrsManagementScreen> with LiveVi
                 ],
               ),
               const SizedBox(height: 14),
-                Text('Próximo estado · $selectedEstado',style:AppTextStyles.title),
+                Text('Próximo estado · ${businessLabel(selectedEstado)}',style:AppTextStyles.title),
               const SizedBox(height: 14),
               TextField(
                 controller: responseCtrl,
@@ -205,14 +206,14 @@ class _PqrsManagementScreenState extends State<PqrsManagementScreen> with LiveVi
                                       borderRadius: BorderRadius.circular(8),
                                     ),
                                     child: Text(
-                                      data['tipo']?.toString().toUpperCase()??'PQRS',
+                                      businessLabel(data['tipo']??'PQRS'),
                                       style: AppTextStyles.caption.copyWith(color: AppColors.primary, fontWeight: FontWeight.bold),
                                     ),
                                   ),
                                   const Spacer(),
                                   Chip(
                                     label: Text(
-                                      estado.toUpperCase(),
+                                      businessLabel(estado),
                                       style: TextStyle(color: estadoColor, fontWeight: FontWeight.bold, fontSize: 11),
                                     ),
                                     backgroundColor: estadoColor.withValues(alpha: 0.15),
@@ -223,7 +224,7 @@ class _PqrsManagementScreenState extends State<PqrsManagementScreen> with LiveVi
                               const SizedBox(height: 12),
                               Text(data['subject'] ?? data['asunto'] ?? 'Sin Asunto', style: AppTextStyles.title.copyWith(fontSize: 16)),
                               const SizedBox(height: 4),
-                          SelectableText('Radicado $id · Cliente ${data["clienteId"]} · Responsable ${data["empleadoId"]??"por asignar"}',style:AppTextStyles.caption),
+                          SelectableText('Radicado $id · Cliente ${data["customerLabel"]??"Sin identificar"} · Responsable ${data["agentLabel"]??"por asignar"}',style:AppTextStyles.caption),
                           if(data['respuesta']!=null)Text(data['respuesta']),
                               const SizedBox(height: 10),
                               Container(

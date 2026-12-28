@@ -69,6 +69,13 @@ public class Reservation {
     @Column(name = "updated_at")
     private LocalDateTime updatedAt;
 
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Column(name="codigo_ingreso", columnDefinition="char(20)", updatable=false)
+    private String entryCode;
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Column(name="ingreso_at", insertable=false, updatable=false)
+    private LocalDateTime enteredAt;
+
     @PrePersist
     public void prePersist() {
         if (id == null) id = UUID.randomUUID().toString();

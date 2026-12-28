@@ -65,6 +65,7 @@ public class BusinessController {
             FROM reservas WHERE restaurante_id=? AND estado IN ('pendiente','confirmada') GROUP BY fecha_reserva,hora_reserva,estado ORDER BY dia,hora
             """,id));
         data.put("offers",offers.list(id));
+        data.put("replyHistory",db.queryForList("SELECT h.publicacion_id,h.respuesta,h.fecha FROM historial_respuesta h WHERE h.publicacion_id IN (SELECT p.id "+BusinessAccess.PUBLIC_REVIEWS+") ORDER BY h.id DESC LIMIT 100",id));
         return data;
     }
 
@@ -124,6 +125,10 @@ public class BusinessController {
         if(text==null || text.isBlank() || text.length()>500)throw new ResponseStatusException(BAD_REQUEST);
         var clients=db.queryForList("SELECT p.cliente_id "+BusinessAccess.PUBLIC_REVIEWS+" AND p.id=? FOR UPDATE",String.class,id,post);
         if(clients.isEmpty())throw new ResponseStatusException(NOT_FOUND);
+        db.update("""
+            INSERT INTO historial_respuesta(publicacion_id,autor_id,respuesta)
+            SELECT publicacion_id,?,respuesta FROM respuestas_resena WHERE publicacion_id=?
+            """,user.getName(),post);
         db.update("INSERT INTO respuestas_resena(publicacion_id,respuesta) VALUES(?,?) ON DUPLICATE KEY UPDATE respuesta=?",post,text,text);
         db.update("""
             INSERT INTO notificaciones_cliente(id,cliente_id,tipo,titulo,mensaje,canal)

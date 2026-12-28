@@ -124,7 +124,7 @@ class MysqlPartialSchemaV33Test {
             modHeaders.setBearerAuth(moderatorSession.getToken());
 
             var foodie = java.util.Map.of("email", "new-foodie@example.test", "username", "new.foodie",
-                    "password", "fixture-foodie-password", "fullName", "Synthetic Foodie", "role", "foodie");
+                    "password", "fixture-foodie-password", "fullName", "Synthetic Foodie", "acceptedTerms","DEMO-2026-01","role", "foodie");
             assertThat(http.postForEntity("/api/v1/auth/register", foodie, String.class)
                     .getStatusCode().value()).isEqualTo(202);
             var foodieSession = verifyRecordedCode(http, context.getBean(SimulatedEmail.class).last);
@@ -207,7 +207,7 @@ class MysqlPartialSchemaV33Test {
         String empty = createSchema("v34_fresh");
         var fresh = Flyway.configure().dataSource(SERVER + empty + OPTIONS, "root", password())
                 .locations("classpath:db/migration").load();
-        assertThat(fresh.migrate().migrationsExecuted).isEqualTo(9);
+        assertThat(fresh.migrate().migrationsExecuted).isEqualTo(11);
         assertThat(fresh.migrate().migrationsExecuted).isZero();
         fresh.validate();
 
@@ -266,7 +266,7 @@ class MysqlPartialSchemaV33Test {
     private static void upgrade(String schema) {
         var flyway = Flyway.configure().dataSource(SERVER + schema + OPTIONS, "root", password())
                 .locations("classpath:db/migration").load();
-        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(4);
+        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(6);
         assertThat(flyway.migrate().migrationsExecuted).isZero();
         flyway.validate();
     }

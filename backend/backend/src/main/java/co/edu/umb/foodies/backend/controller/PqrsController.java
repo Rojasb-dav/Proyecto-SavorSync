@@ -27,12 +27,28 @@ public class PqrsController {
     @org.springframework.beans.factory.annotation.Autowired
     private co.edu.umb.foodies.backend.service.DeliveryEvents delivery;
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.jdbc.core.JdbcTemplate db;
+
     @GetMapping
     public ResponseEntity<List<Pqrs>> getAllPqrs(@RequestParam(required = false) String userId,
                                                   HttpServletRequest request) {
         if (request.isUserInRole("MODERADOR") || request.isUserInRole("ADMIN_SISTEMA")) {
-            return ResponseEntity.ok(userId == null || userId.isBlank()
-                    ? pqrsRepository.findAll() : pqrsRepository.findByClienteId(userId));
+            var cases=userId == null || userId.isBlank()?pqrsRepository.findAll():pqrsRepository.findByClienteId(userId);
+            var labels=new java.util.HashMap<String,String>();
+            if(!cases.isEmpty()) db.query("""
+                SELECT p.id, CONCAT_WS(' ',c.full_name,CONCAT('@',c.username)),CONCAT_WS(' ',e.full_name,CONCAT('@',e.username))
+                FROM pqrs p JOIN clientes c ON c.id=p.cliente_id LEFT JOIN empleados e ON e.id=p.empleado_id
+                WHERE (? IS NULL OR p.cliente_id=?)
+                """,(org.springframework.jdbc.core.RowCallbackHandler) row -> {
+                    labels.put(row.getString(1),row.getString(2));
+                    labels.put("agent"+row.getString(1),row.getString(3));
+                },userId==null||userId.isBlank()?null:userId,userId);
+            for(var p:cases){
+                p.setCustomerLabel(labels.get(p.getId()));
+                if(p.getEmpleadoId()!=null)p.setAgentLabel(labels.get("agent"+p.getId()));
+            }
+            return ResponseEntity.ok(cases);
         }
         String owner = request.getUserPrincipal().getName();
         if (userId != null && !userId.isBlank() && !owner.equals(userId)) {
@@ -91,12 +107,18 @@ public class PqrsController {
                 if (p.getFechaGestion()==null) p.setFechaGestion(LocalDateTime.now());
                 if (p.getEstado()==Pqrs.PqrsStatus.cerrada) p.setFechaCierre(LocalDateTime.now());
 
+                String message=switch(p.getEstado()){
+                    case en_gestion -> "Tu caso está en gestión.";
+                    case resuelta -> "Tu caso ha sido resuelto.";
+                    case cerrada -> "Tu caso ha sido cerrado.";
+                    default -> "Hemos recibido tu caso.";
+                };
                 Notification n = Notification.builder()
                         .id(UUID.randomUUID().toString())
                         .clienteId(p.getClienteId())
                         .type(Notification.NotificationType.pqrs).resource("pqrs").resourceId(p.getId())
-                        .title("Actualización de PQRS: " + p.getEstado())
-                        .body("Tu caso '" + p.getAsunto() + "' ha sido " + p.getEstado() + ". Respuesta: " + (p.getRespuesta() != null ? p.getRespuesta() : "En gestión interna."))
+                        .title("Actualización de PQRS")
+                        .body(message+" Consulta el historial en Soporte / PQRS.")
                         .read(false)
                         .channel(Notification.Channel.in_app)
                         .createdAt(LocalDateTime.now())

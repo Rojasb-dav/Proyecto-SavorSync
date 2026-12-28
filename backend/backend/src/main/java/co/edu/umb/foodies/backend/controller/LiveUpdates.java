@@ -131,9 +131,12 @@ public class LiveUpdates {
              (SELECT BIT_XOR(CRC32(CONCAT(solicitante,destino))) FROM solicitudes_seguimiento WHERE solicitante=me.id OR destino=me.id),
              (SELECT BIT_XOR(CRC32(id)) FROM seguidores WHERE seguidor_id=me.id OR seguido_id=me.id),
              (SELECT BIT_XOR(CRC32(CONCAT(id,estado))) FROM pqrs WHERE cliente_id=me.id),
-             (SELECT BIT_XOR(CRC32(CONCAT(r.id,r.estado))) FROM reservas r JOIN restaurantes t ON t.id=r.restaurante_id
+             (SELECT BIT_XOR(CRC32(CONCAT(eq.restaurante_id,eq.cliente_id,eq.estado,eq.permiso,eq.cargo)))
+                FROM equipo_restaurante eq JOIN restaurantes local_r ON local_r.id=eq.restaurante_id
+                WHERE eq.cliente_id=me.id OR local_r.owner_id=me.id),
+             (SELECT BIT_XOR(CRC32(CONCAT_WS(',',r.id,r.estado,r.ingreso_at))) FROM reservas r JOIN restaurantes t ON t.id=r.restaurante_id
                WHERE r.cliente_id=me.id OR t.owner_id=me.id),
-             (SELECT BIT_XOR(CRC32(CONCAT_WS(',',id,estado,nombre,direccion,image_url,updated_at))) FROM restaurantes
+             (SELECT BIT_XOR(CRC32(CONCAT_WS(',',id,estado,nombre,direccion,image_url,aforo,updated_at))) FROM restaurantes
                WHERE owner_id=me.id OR (estado='activo' AND deactivated_at IS NULL)),
              (SELECT BIT_XOR(CRC32(CONCAT_WS(',',m.id,m.nombre,m.disponible,m.precio,m.updated_at))) FROM menu_restaurante m
                JOIN restaurantes t ON m.restaurante_id=t.id WHERE t.owner_id=me.id OR (t.estado='activo' AND t.deactivated_at IS NULL AND m.disponible)),

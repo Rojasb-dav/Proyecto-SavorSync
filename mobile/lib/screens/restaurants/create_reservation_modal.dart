@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/utils/booking_feedback.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
@@ -26,6 +27,7 @@ class _CreateReservationModalState extends State<CreateReservationModal> {
   TimeOfDay _selectedTime = const TimeOfDay(hour: 13, minute: 0);
   int _numPersonas = 2;
   bool _loading = false;
+  String? _issue;
 
   @override
   void dispose() {
@@ -35,15 +37,19 @@ class _CreateReservationModalState extends State<CreateReservationModal> {
 
   Future<void> _submitReservation() async {
     final user = context.read<AuthProvider>().user;
-    if (user == null) return;
+    if (user == null || _loading) return;
 
     if (!_formKey.currentState!.validate()) return;
 
-    setState(() => _loading = true);
+    setState(() {
+      _loading = true;
+      _issue = null;
+    });
 
     try {
       final fechaStr = DateFormat('yyyy-MM-dd').format(_selectedDate);
-      final horaStr = '${_selectedTime.hour.toString().padLeft(2, '0')}:${_selectedTime.minute.toString().padLeft(2, '0')}';
+      final horaStr =
+          '${_selectedTime.hour.toString().padLeft(2, '0')}:${_selectedTime.minute.toString().padLeft(2, '0')}';
       final clienteNombre = user.fullName ?? user.username;
 
       final res = await _apiService.createReservation({
@@ -53,7 +59,7 @@ class _CreateReservationModalState extends State<CreateReservationModal> {
         'userId': user.id,
         'userName': clienteNombre,
         'clienteNombre': clienteNombre,
-        'userPhone': user.phone ?? '+57 300 000 0000',
+        if (user.phone != null) 'userPhone': user.phone,
         'numPersonas': _numPersonas,
         'guests': _numPersonas,
         'fechaReserva': fechaStr,
@@ -71,14 +77,15 @@ class _CreateReservationModalState extends State<CreateReservationModal> {
       setState(() => _loading = false);
       final navigator = Navigator.of(context);
       navigator.pop();
-      showDialog(context:navigator.context,
-        builder: (_) => ReservationTicketModal(reservation: res));
+      showDialog(
+          context: navigator.context,
+          builder: (_) => ReservationTicketModal(reservation: res));
     } catch (e) {
       if (!mounted) return;
-      setState(() => _loading = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Revisa el horario y la conexión antes de volver a reservar.')),
-      );
+      setState(() {
+        _loading = false;
+        _issue = bookingFeedback(e);
+      });
     }
   }
 
@@ -109,7 +116,9 @@ class _CreateReservationModalState extends State<CreateReservationModal> {
                   ),
                 ],
               ),
-              Text(widget.restaurant.name, style: AppTextStyles.subtle.copyWith(color: AppColors.primary)),
+              Text(widget.restaurant.name,
+                  style:
+                      AppTextStyles.subtle.copyWith(color: AppColors.primary)),
               const SizedBox(height: 20),
               Text('Número de personas', style: AppTextStyles.title),
               const SizedBox(height: 8),
@@ -117,12 +126,16 @@ class _CreateReservationModalState extends State<CreateReservationModal> {
                 children: [
                   IconButton(
                     icon: const Icon(Icons.remove_circle_outline_rounded),
-                    onPressed: _numPersonas > 1 ? () => setState(() => _numPersonas--) : null,
+                    onPressed: _numPersonas > 1
+                        ? () => setState(() => _numPersonas--)
+                        : null,
                   ),
                   Text('$_numPersonas personas', style: AppTextStyles.title),
                   IconButton(
                     icon: const Icon(Icons.add_circle_outline_rounded),
-                    onPressed: _numPersonas < 20 ? () => setState(() => _numPersonas++) : null,
+                    onPressed: _numPersonas < 20
+                        ? () => setState(() => _numPersonas++)
+                        : null,
                   ),
                 ],
               ),
@@ -134,15 +147,18 @@ class _CreateReservationModalState extends State<CreateReservationModal> {
                   Expanded(
                     child: OutlinedButton.icon(
                       icon: const Icon(Icons.calendar_today_rounded, size: 18),
-                      label: Text(DateFormat('dd/MM/yyyy').format(_selectedDate)),
+                      label:
+                          Text(DateFormat('dd/MM/yyyy').format(_selectedDate)),
                       onPressed: () async {
                         final picked = await showDatePicker(
                           context: context,
                           initialDate: _selectedDate,
                           firstDate: DateTime.now(),
-                          lastDate: DateTime.now().add(const Duration(days: 60)),
+                          lastDate:
+                              DateTime.now().add(const Duration(days: 60)),
                         );
-                        if (picked != null) setState(() => _selectedDate = picked);
+                        if (picked != null)
+                          setState(() => _selectedDate = picked);
                       },
                     ),
                   ),
@@ -156,7 +172,8 @@ class _CreateReservationModalState extends State<CreateReservationModal> {
                           context: context,
                           initialTime: _selectedTime,
                         );
-                        if (picked != null) setState(() => _selectedTime = picked);
+                        if (picked != null)
+                          setState(() => _selectedTime = picked);
                       },
                     ),
                   ),
@@ -173,6 +190,15 @@ class _CreateReservationModalState extends State<CreateReservationModal> {
                 ),
               ),
               const SizedBox(height: 24),
+              if (_issue != null)
+                Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Semantics(
+                        liveRegion: true,
+                        child: Text(_issue!,
+                            style: TextStyle(
+                                color: Theme.of(context).colorScheme.error,
+                                fontWeight: FontWeight.w600)))),
               ElevatedButton(
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.primary,
@@ -180,8 +206,14 @@ class _CreateReservationModalState extends State<CreateReservationModal> {
                 ),
                 onPressed: _loading ? null : _submitReservation,
                 child: _loading
-                    ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                    : const Text('Confirmar Reserva & Generar Ticket QR', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                    ? const SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(
+                            strokeWidth: 2, color: Colors.white))
+                    : const Text('Solicitar reserva',
+                        style: TextStyle(
+                            color: Colors.white, fontWeight: FontWeight.bold)),
               ),
             ],
           ),

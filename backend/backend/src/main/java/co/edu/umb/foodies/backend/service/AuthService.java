@@ -73,6 +73,10 @@ public class AuthService {
                 .isActive(true)
                 .emailVerified(false)
                 .build();
+        if("DEMO-2026-01".equals(req.getAcceptedTerms())){
+            user.setTermsVersion(req.getAcceptedTerms());
+            user.setTermsAt(java.time.LocalDateTime.now(java.time.ZoneOffset.UTC));
+        }
         user = userRepository.saveAndFlush(user);
         identities.register("client", userId, email, username, requestedRole);
 
@@ -437,7 +441,7 @@ public class AuthService {
         return role;
     }
 
-    private static void validatePassword(String password) {
+    public static void validatePassword(String password) {
         if (password == null || password.length() < 8 || password.length() > 100
                 || password.getBytes(StandardCharsets.UTF_8).length > BCRYPT_MAX_BYTES) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,

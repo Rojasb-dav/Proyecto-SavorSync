@@ -93,8 +93,12 @@ class _OfferDialogState extends State<OfferDialog> {
             maxLines:2,onChanged:(v)=>description=v),
           const SizedBox(height:12),
           for(final first in [true,false])
-            OutlinedButton.icon(onPressed:()=>pick(first),icon:const Icon(Icons.calendar_month),
-              label:Text('${first?"Inicio":"Fin"} · ${(first?start:end)==null?"Seleccionar":offerDate((first?start:end)!)}')),
+            Padding(padding:const EdgeInsets.symmetric(vertical:5),child:
+              OutlinedButton.icon(style:OutlinedButton.styleFrom(minimumSize:const Size(64,52)),
+                onPressed:()=>pick(first),icon:const Icon(Icons.calendar_month),
+                label:Text('${first?"Inicio":"Fin"} · ${(first?start:end)==null?"Seleccionar":offerDate((first?start:end)!)}',
+                  textAlign:TextAlign.center))),
+          const SizedBox(height:10),
           if(!widget.event)...[
             DropdownButtonFormField<String>(initialValue:kind,
               decoration:const InputDecoration(labelText:'Tipo de descuento'),

@@ -1,7 +1,7 @@
+import '../../core/utils/business_labels.dart';
 import '../../core/services/live_sync.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
-import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/constants/colors.dart';
@@ -226,7 +226,7 @@ class _CreatePqrsScreenState extends State<CreatePqrsScreen> with SingleTickerPr
                                       borderRadius: BorderRadius.circular(8),
                                     ),
                                     child: Text(
-                                      data['type']?.toString().toUpperCase() ?? data['tipo']?.toString().toUpperCase() ?? 'PQRS',
+                                      businessLabel(data['type']??data['tipo']??'PQRS'),
                                       style: AppTextStyles.caption.copyWith(color: AppColors.primary, fontWeight: FontWeight.bold),
                                     ),
                                   ),
@@ -238,7 +238,7 @@ class _CreatePqrsScreenState extends State<CreatePqrsScreen> with SingleTickerPr
                                 ],
                               ),
                               const SizedBox(height: 10),
-                            Text(ticketDate(data['createdAt']??data['created_at'])),
+                            Text(ticketDate(data['createdEpoch']??data['createdAt']??data['created_at'])),
                             TicketNumber(id:data['id'].toString()),
                             Text(data['asunto']??'Solicitud',style:Theme.of(context).textTheme.titleMedium),
                             TextButton(onPressed:() async{
@@ -289,10 +289,7 @@ class _CreatePqrsScreenState extends State<CreatePqrsScreen> with SingleTickerPr
   }
 }
 
-String ticketDate(dynamic raw) {
-  final d = DateTime.tryParse(raw?.toString() ?? '');
-  return d==null ? 'Fecha no disponible' : DateFormat('dd/MM/yyyy · HH:mm').format(d.toLocal());
-}
+String ticketDate(dynamic raw) => businessTime(raw);
 
 String ticketState(dynamic value) => const {
   'recibida':'Recibida', 'recibido':'Recibida', 'en_gestion':'En gestión',
@@ -340,7 +337,7 @@ class TicketTimeline extends StatelessWidget {
             Expanded(child:Padding(padding:const EdgeInsets.only(bottom:18),
               child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
                 Text(ticketState(rows[i]['estado']),style:theme.textTheme.titleMedium),
-                Text(ticketDate(rows[i]['fecha']),style:theme.textTheme.bodySmall),
+                Text(ticketDate(rows[i]['epoch']??rows[i]['fecha']),style:theme.textTheme.bodySmall),
                 if((rows[i]['respuesta']??'').toString().trim().isNotEmpty)
                   SelectableText(rows[i]['respuesta']),
               ]))),

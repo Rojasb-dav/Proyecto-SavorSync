@@ -8,22 +8,56 @@ class ReservationModel {
   final String fechaReserva;
   final String horaReserva;
   final String notas;
-  final String estado; // 'pendiente' | 'confirmada' | 'cancelada' | 'completada'
+  final String
+      estado; // 'pendiente' | 'confirmada' | 'cancelada' | 'completada'
   final DateTime createdAt;
+  final String? entryCode;
+  final bool admitted;
 
   // El contrato de reservas usa la hora civil de Colombia.
-  DateTime? get instant => DateTime.tryParse('${fechaReserva}T$horaReserva-05:00');
+  DateTime? get instant =>
+      DateTime.tryParse('${fechaReserva}T$horaReserva-05:00');
   bool eligibleAt(DateTime now) =>
       (estado == 'pendiente' || estado == 'confirmada') &&
       (instant?.isAfter(now) ?? false);
-  bool get canCancel => eligibleAt(DateTime.now());
-  bool get canComplete => estado == 'confirmada' &&
-      instant != null && !instant!.isAfter(DateTime.now());
-  bool get showTicket => estado == 'confirmada' && canCancel;
-  String get statusLabel => const {
-    'pendiente':'Pendiente', 'confirmada':'Confirmada',
-    'completada':'Completada', 'cancelada':'Cancelada',
-  }[estado] ?? 'Sin verificar';
+  bool get canCancel => !admitted && eligibleAt(DateTime.now());
+  bool get canComplete =>
+      estado == 'confirmada' &&
+      instant != null &&
+      !instant!.isAfter(DateTime.now());
+  bool ticketAt(DateTime now) =>
+      !admitted &&
+      estado == 'confirmada' &&
+      (instant?.add(const Duration(minutes: 30)).isAfter(now) ?? false);
+  bool get showTicket => ticketAt(DateTime.now());
+  bool expiredAt(DateTime now) =>
+      !admitted &&
+      instant != null &&
+      ((estado == 'pendiente' && !instant!.isAfter(now)) ||
+          (estado == 'confirmada' && !ticketAt(now)));
+  String get displayStatus => admitted && estado == 'confirmada'
+      ? 'Ingreso registrado'
+      : expiredAt(DateTime.now())
+          ? 'Vencida'
+          : statusLabel;
+  bool upcomingAt(DateTime now) =>
+      !admitted && (eligibleAt(now) || ticketAt(now));
+  static int order(ReservationModel a, ReservationModel b, DateTime now) {
+    final active = a.upcomingAt(now);
+    if (active != b.upcomingAt(now)) return active ? -1 : 1;
+    final comparison =
+        (a.instant ?? a.createdAt).compareTo(b.instant ?? b.createdAt);
+    return active ? comparison : -comparison;
+  }
+
+  String get statusLabel =>
+      const {
+        'pendiente': 'Pendiente',
+        'confirmada': 'Confirmada',
+        'completada': 'Completada',
+        'cancelada': 'Cancelada',
+      }[estado] ??
+      'Sin verificar';
 
   const ReservationModel({
     required this.id,
@@ -36,6 +70,8 @@ class ReservationModel {
     required this.horaReserva,
     required this.notas,
     required this.estado,
+    this.entryCode,
+    this.admitted = false,
     required this.createdAt,
   });
 
@@ -48,15 +84,25 @@ class ReservationModel {
 
     return ReservationModel(
       id: json['id'] as String? ?? '',
-      restaurantId: (json['restaurantId'] ?? json['restaurante_id']) as String? ?? '',
-      restaurantName: (json['restaurantName'] ?? json['restaurante_nombre']) as String? ?? 'Restaurante',
+      restaurantId:
+          (json['restaurantId'] ?? json['restaurante_id']) as String? ?? '',
+      restaurantName:
+          (json['restaurantName'] ?? json['restaurante_nombre']) as String? ??
+              'Restaurante',
       clienteId: (json['clienteId'] ?? json['cliente_id']) as String? ?? '',
-      clienteNombre: (json['clienteNombre'] ?? json['cliente_nombre']) as String? ?? 'Comensal',
-      numPersonas: ((json['numPersonas'] ?? json['num_personas']) as num?)?.toInt() ?? 2,
-      fechaReserva: (json['fechaReserva'] ?? json['fecha_reserva']) as String? ?? '',
-      horaReserva: (json['horaReserva'] ?? json['hora_reserva']) as String? ?? '',
+      clienteNombre:
+          (json['clienteNombre'] ?? json['cliente_nombre']) as String? ??
+              'Comensal',
+      numPersonas:
+          ((json['numPersonas'] ?? json['num_personas']) as num?)?.toInt() ?? 2,
+      fechaReserva:
+          (json['fechaReserva'] ?? json['fecha_reserva']) as String? ?? '',
+      horaReserva:
+          (json['horaReserva'] ?? json['hora_reserva']) as String? ?? '',
       notas: json['notas'] as String? ?? '',
       estado: (json['estado'] ?? json['status']) as String? ?? '',
+      entryCode: json['entryCode'] as String?,
+      admitted: json['admitted'] == true,
       createdAt: dt,
     );
   }

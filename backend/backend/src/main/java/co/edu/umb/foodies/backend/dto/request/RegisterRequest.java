@@ -27,4 +27,5 @@ public class RegisterRequest {
 
     @Size(max = 50)
     private String role;
+    private String acceptedTerms;
 }

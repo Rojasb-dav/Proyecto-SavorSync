@@ -1,5 +1,32 @@
 # Matriz de autorización
 
+## Acceso adicional DEMO-06.3
+
+| Operación | Permiso y límite |
+|---|---|
+| Perfil institucional y sesiones | Moderador o administrador del sistema, solo sobre su propia cuenta. Sin cambio de cargo ni de identificadores. |
+| Suspensiones | Consulta interna. Levantamiento anticipado exclusivo del administrador del sistema, justificado y auditado. Vencimiento y levantamiento no recuperan sesiones ni activan cuentas con bloqueo independiente conocido. |
+| Establecimientos | Personal de moderación y sistema para revisar estados. La desactivación administrativa se reserva al administrador del sistema. El dueño mantiene la facultad de retirar su propio local. |
+| Analítica y exportación comercial | Propietario autorizado. Grupo de comparación de al menos tres propietarios externos. Segmentos de cinco o más clientes distintos con consentimiento y citas completadas. |
+| Actuaciones | Exportación interna con identificadores del reporte, justificación y cuenta institucional. No publicar archivos ni entregar notas internas al denunciante o al afectado. |
+| Equipo e ingreso | Aviso al destinatario de la transición. Un empleado con agenda no valida ingresos. El código no concede permisos de local. |
+
+
+## Cambios locales de DEMO-06.2
+
+| Actor | Alcance y límite |
+|---|---|
+| Foodie titular | Consulta su código confirmado. Cambia o retira su consentimiento opcional. No accede a estadísticas individuales de terceros. |
+| Invitado de un local | Decide sobre su membresía. Hasta aceptar no ve el aforo. |
+| Miembro agenda | Lee la ocupación agregada de su establecimiento activo. |
+| Miembro recepción | Además registra un único ingreso con código vigente. La baja bloquea consultas aunque el JWT siga vigente. |
+| Propietario del local | Aforo, validación y administración del equipo solo en su establecimiento. No concede privilegios globales. |
+| Moderador | Reportes, exportación restringida, advertencia y escalamiento. No resuelve casos escalados ni impone suspensión temporal. |
+| Administrador del sistema | Resuelve escalados y puede suspender Foodies 24 horas. El vencimiento no reactiva las sesiones revocadas. |
+
+Las membresías no cambian el rol JWT de Foodie. La baja de cuenta prevalece sobre el vencimiento de la sanción. El acceso de colaboradores no habilita listados de clientes. Los archivos de moderación se custodian como información interna.
+
+
 Describe los permisos del código hasta DEMO-06 y su cobertura local. Las rutas sin autorización explícita se deniegan por defecto. Para los cuerpos HTTP, consultar los [contratos REST](API_CONTRACTS.md).
 
 ## DEMO-06.1 · operaciones locales V9

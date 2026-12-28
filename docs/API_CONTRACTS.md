@@ -1,5 +1,37 @@
 # Contratos REST de SavorSync
 
+## DEMO-06.3 · ampliaciones de /api/v1
+
+- Reservas conserva los métodos existentes. Los errores tipados incluyen `code` y `message`. `CAPACITY_EXCEEDED` puede incluir `available`. El cliente nunca confirma un cupo antes del éxito. Ingreso distingue `INVALID_CODE`, `TOO_EARLY`, `EXPIRED`, `NOT_CONFIRMED`, `CANCELLED`, `COMPLETED` y `ALREADY_USED`. Ventana de Bogotá desde 30 minutos antes hasta 30 minutos después, extremo final excluido.
+- `GET /social/analytics-consent/terms` devuelve versión y segundos Unix de aceptación o valores nulos si no consta. El registro requiere `acceptedTerms=DEMO-2026-01`. El consentimiento de segmentación es independiente.
+- `GET /staff/me` entrega perfil institucional, recuentos y sesiones propias sin token. `PUT /staff/me` recibe solo `name`. `PUT /staff/me/password` requiere `current` y `replacement`, consume la recuperación pendiente y revoca todas las sesiones. `DELETE /staff/me/sessions/{id}` solo afecta una sesión propia.
+- `GET /staff/sanctions` entrega plazos y cierres. `PUT /staff/sanctions/{report}/lift` requiere administrador y `reason` de 1 a 500 caracteres. Una decisión repetida o tardía devuelve 409.
+- `GET /staff/venues` devuelve locales y decisiones. `PUT /restaurants/{id}/status` recibe `status` y `decisionReason`, obligatorio salvo aprobación inicial. Una solicitud pendiente pasa a activo o a borrador para corrección. Un local activo puede pasar a suspendido y viceversa. Repetición devuelve 409. La baja administrativa es independiente.
+- `GET /business/{id}/analytics` añade `bookings` por día de cita y estado, con cantidades, personas e ingresos. El indicador de reservas usa creación y excluye canceladas. Las descargas conservan el contrato de bytes PDF o XLSX. Informes programados almacenan PDF. Avisos internos añaden tipos `equipo` y `moderacion`.
+
+
+## DEMO-06.2 · contrato local V10
+
+Todas las rutas siguientes usan `/api/v1`. Los contratos V9 se conservan como referencia histórica. Registro público requiere `acceptedTerms` igual a `DEMO-2026-01`. La aceptación no habilita datos demográficos. El catálogo, OTP y los roles conservan su autenticación existente.
+
+| Ruta | Operación y respuesta |
+|---|---|
+| GET /reservations | El titular ve `entryCode` sólo en reserva confirmada sin ingreso y antes del límite. `admitted` indica ingreso registrado. El QR contiene únicamente los 20 caracteres hexadecimales. |
+| GET /business/{id}/capacity?day=AAAA-MM-DD | Aforo nullable y franjas por hora con reserved, available, projected, admitted y actual. Las horas sin actividad no generan filas. |
+| PUT /business/{id}/capacity | seats entero 1 a 9999. 409 si compromete reservas existentes. |
+| POST /business/{id}/admission | code opaco. Comprueba establecimiento, estado y ventana de Bogotá desde 30 minutos antes inclusive hasta 30 minutos después sin incluir el extremo. 409 ante referencia no utilizable. No enviar por URL. |
+| GET y POST /business/{id}/team | Listado y bitácora o invitación por username, job y permission (agenda o recepcion). |
+| PUT y DELETE /business/{id}/team/{client} | Editar cargo y permiso o desactivar. |
+| GET /team y PUT /team/{id} | Membresías propias y decisión accept booleana. El rechazo retira el vínculo. |
+| GET /team/{id}/capacity y POST /team/{id}/admission | Mismos parámetros y comprobación de membresía en cada operación. |
+| GET, PUT y DELETE /social/analytics-consent | Estado, consentimiento explícito con consent=true y al menos un campo opcional age, zone o gender, o retirada con borrado. |
+| GET /business/{id}/analytics | peers incluye medias de la categoría solo con tres dueños distintos ajenos al solicitante. La puntuación exige tres titulares con reseñas. audience agrupa por dimensión a partir de cinco clientes activos verificados con consentimiento actual y reserva completada. |
+| GET /staff/export | from, to inclusivos de Bogotá, format pdf o xlsx, type y state opcionales. Máximo 2000 actuaciones por exportación. Fecha del evento o del reporte aún pendiente. Excluye correos, contenido y notas. |
+| PUT /staff/{id} | Admite escalado a revisión del sistema y baneado para suspensión temporal de Foodie. Nota obligatoria. |
+
+El panel de restaurante recibe replyHistory restringido a reseñas públicas visibles. PQRS administrativo incorpora customerLabel y agentLabel. PQRS y avisos exponen createdEpoch y la cronología incluye epoch en segundos. Usar estos instantes antes que los campos anteriores sin zona. El horario civil de reserva no se convierte dos veces. Los cambios WebSocket invalidan vistas y la consulta autorizada REST vuelve a resolver permisos.
+
+
 ## DEMO-06.1 · aceptación local V9
 
 Bajo `/api/v1`, PUT `/reservations/{id}` acepta `estado` o `status` coincidentes. Foodie solo puede solicitar `cancelada` para una reserva propia. El titular del restaurante puede confirmar una pendiente futura, completar una confirmada desde su hora de inicio o cancelar. Solo se cancelan pendientes o confirmadas estrictamente futuras en hora de Bogotá. Una repetición devuelve 409 sin otra notificación. Identificador ajeno o inexistente 404, rol u operación prohibidos 403, estado desconocido o contradictorio 400. El calendario de ocupación suma pendientes y confirmadas. El historial conserva los cuatro estados. Un QR no sustituye la verificación del estado.

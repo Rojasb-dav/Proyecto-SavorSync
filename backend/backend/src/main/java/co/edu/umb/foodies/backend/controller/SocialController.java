@@ -73,7 +73,7 @@ public class SocialController {
     @GetMapping("/pqrs/{id}/history")
     public List<Map<String,Object>> history(jakarta.servlet.http.HttpServletRequest request,@PathVariable String id) {
         return db.queryForList("""
-             SELECT h.estado,h.respuesta,h.fecha FROM historial_pqrs h JOIN pqrs p ON p.id=h.pqrs_id
+             SELECT h.estado,h.respuesta,h.fecha,UNIX_TIMESTAMP(h.fecha) AS epoch FROM historial_pqrs h JOIN pqrs p ON p.id=h.pqrs_id
              WHERE p.id=? AND (p.cliente_id=? OR ?) ORDER BY h.id
              """,id,request.getUserPrincipal().getName(),request.isUserInRole("ADMIN_SISTEMA")||request.isUserInRole("MODERADOR"));
     }

@@ -1,259 +1,217 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-
 import '../../providers/auth_provider.dart';
-
-import '../../core/constants/colors.dart';
-import '../../core/constants/text_styles.dart';
 import '../../core/services/api_service.dart';
-import '../../models/restaurant_model.dart';
+import '../../core/utils/business_labels.dart';
+import 'admin_components.dart';
+import '../../core/services/live_sync.dart';
 
 class RestaurantApprovalsScreen extends StatefulWidget {
   const RestaurantApprovalsScreen({super.key});
-
   @override
-  State<RestaurantApprovalsScreen> createState() => _RestaurantApprovalsScreenState();
+  State<RestaurantApprovalsScreen> createState() => _Decisions();
 }
 
-class _RestaurantApprovalsScreenState extends State<RestaurantApprovalsScreen> {
-  final ApiService _apiService = ApiService();
-  List<RestaurantModel> _restaurants = [];
-  bool _loading = true;
-
+class _Decisions extends State<RestaurantApprovalsScreen>
+    with LiveView<RestaurantApprovalsScreen> {
+  final api = ApiService().dio;
+  List venues = [], history = [];
+  String filter = '', category = '', query = '';
+  bool busy = false;
+  String? notice;
   @override
   void initState() {
     super.initState();
-    _loadRestaurants();
+    refresh();
   }
 
-  Future<void> _loadRestaurants() async {
+  @override
+  Future<void> reloadLive() => refresh();
+  Future<void> refresh([Future<void> Function()? change]) async {
+    if (busy) return;
+    setState(() => busy = true);
     try {
-      final list = await _apiService.getRestaurants();
-      if (mounted) {
-        setState(() {
-          _restaurants = list;
-          _loading = false;
-        });
-      }
+      await change?.call();
+      final data = (await api.get('/staff/venues')).data;
+      venues = data['venues'];
+      history = data['history'];
+      if (!venues.any((v) => v['categoria'] == category)) category = '';
+      notice = change == null ? null : 'Decisión registrada.';
     } catch (_) {
-      if (mounted) setState(() => _loading = false);
+      notice =
+          'No fue posible confirmar el estado. Actualiza antes de volver a intentar.';
+    } finally {
+      if (mounted) setState(() => busy = false);
     }
   }
 
-  Future<void> _deleteRestaurant(RestaurantModel r) async {
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Desactivar restaurante'),
-        content: Text('¿Quieres desactivar "${r.name}"? Se ocultará el local y se conservará su historial.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.error),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Desactivar local', style: TextStyle(color: Colors.white)),
-          ),
-        ],
-      ),
-    );
-
-    if (confirm != true) return;
-
-    try {
-      await _apiService.dio.delete('/restaurants/${r.id}');
-      _loadRestaurants();
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Restaurante "${r.name}" desactivado')),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error al desactivar restaurante: $e'), backgroundColor: AppColors.error),
-      );
-    }
-  }
-
-  void _showInspectModal(BuildContext context, RestaurantModel r) {
-    final canDelete = context.read<AuthProvider>().user?.role == 'admin_sistema';
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        contentPadding: EdgeInsets.zero,
-        content: SizedBox(
-          width: 560,
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ClipRRect(
-                  borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-                  child: SizedBox(
-                    height: 180,
-                    width: double.infinity,
-                    child: CachedNetworkImage(
-                      imageUrl: r.imageUrl,
-                      fit: BoxFit.cover,
-                      placeholder: (_, __) => Container(color: AppColors.background),
-                      errorWidget: (_, __, ___) => Container(color: AppColors.background, child: const Icon(Icons.broken_image)),
-                    ),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(child: Text(r.name, style: AppTextStyles.headline.copyWith(fontSize: 20))),
-                          Chip(
-                            label: Text(r.status.toUpperCase(), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11)),
-                            backgroundColor: r.status == 'activo' ? Colors.green : Colors.orange.shade800,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      _detailRow(Icons.category_rounded, 'Categoría', r.category),
-                      _detailRow(Icons.location_on_rounded, 'Dirección', r.address),
-                      _detailRow(Icons.phone_rounded, 'Teléfono', r.phone),
-                      const SizedBox(height: 12),
-                      Text('Descripción y Concepto Culinario:', style: AppTextStyles.caption.copyWith(fontWeight: FontWeight.bold)),
-                      const SizedBox(height: 4),
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: AppColors.background,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Text(r.description, style: AppTextStyles.body),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cerrar'),
-          ),
-          if (canDelete) IconButton(
-            icon: const Icon(Icons.delete_forever_rounded, color: AppColors.error),
-            tooltip: 'Desactivar restaurante',
-            onPressed: () {
-              Navigator.pop(ctx);
-              _deleteRestaurant(r);
-            },
-          ),
-          ElevatedButton.icon(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.green),
-            icon: const Icon(Icons.check_circle_rounded, color: Colors.white, size: 20),
-            label: const Text('Aprobar y Activar Local', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-            onPressed: () async {
-              await _apiService.updateRestaurantStatus(r.id, 'activo');
-              if (!ctx.mounted) return;
-              Navigator.pop(ctx);
-              _loadRestaurants();
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Restaurante aprobado y publicado en vivo para Foodies'), backgroundColor: Colors.green),
-              );
-            },
-          ),
-        ],
-      ),
-    );
-  }
-
-  static Widget _detailRow(IconData icon, String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        children: [
-          Icon(icon, size: 16, color: AppColors.primary),
-          const SizedBox(width: 8),
-          Text('$label: ', style: AppTextStyles.caption.copyWith(fontWeight: FontWeight.bold)),
-          Expanded(child: Text(value, style: AppTextStyles.body.copyWith(fontSize: 13), overflow: TextOverflow.ellipsis)),
-        ],
-      ),
-    );
+  String value(dynamic s) => s == null || s.toString().trim().isEmpty
+      ? 'Sin información'
+      : s.toString();
+  Future<void> decide(Map r, String action, String title) async {
+    final note = await confirmDecision(
+        context,
+        title,
+        '${r["nombre"]} · ${switch (action) {
+          "retirar" =>
+            "Se retirará del catálogo y del panel, sin borrar el historial. Revisa antes las reservas futuras.",
+          "suspendido" =>
+            "Se ocultará del catálogo. Las reservas existentes se conservan. El propietario verá la justificación.",
+          "borrador" =>
+            "Se devolverá al propietario con la justificación para que lo corrija.",
+          _ => "Se habilitará su visibilidad pública."
+        }}',
+        reason: action != 'retirar' && r['estado'] != 'pendiente' ||
+            action == 'borrador');
+    if (note == null || !mounted) return;
+    await refresh(() async {
+      final path = '/restaurants/${r["id"]}';
+      if (action == 'retirar') {
+        await api.delete(path);
+      } else {
+        await api.put('$path/status',
+            data: {'status': action, 'decisionReason': note});
+      }
+    });
   }
 
   @override
   Widget build(BuildContext context) {
-    final canDelete = context.watch<AuthProvider>().user?.role == 'admin_sistema';
+    final admin = context.watch<AuthProvider>().user?.role == 'admin_sistema';
+    final list = venues
+        .where((r) =>
+            (filter.isEmpty || filter == r['estado']) &&
+            (category.isEmpty || category == r['categoria']) &&
+            '${r["nombre"]} ${r["username"]} ${r["ciudad"]}'
+                .toLowerCase()
+                .contains(query))
+        .toList();
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Aprobación y Gobierno de Restaurantes'),
-      ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator(color: AppColors.primary))
-          : SingleChildScrollView(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Icon(Icons.storefront_rounded, color: Colors.green, size: 24),
-                      const SizedBox(width: 8),
-                      Text('Restaurantes Registrados (${_restaurants.length})', style: AppTextStyles.title),
+        appBar: AppBar(title: const Text('Establecimientos'), actions: [
+          IconButton(
+              tooltip: 'Actualizar',
+              onPressed: busy ? null : () => refresh(),
+              icon: const Icon(Icons.refresh))
+        ]),
+        body: SafeArea(
+            child: ListView(padding: const EdgeInsets.all(18), children: [
+          TextField(
+              decoration: const InputDecoration(
+                  labelText: 'Buscar local, ciudad o propietario',
+                  prefixIcon: Icon(Icons.search)),
+              onChanged: (v) => setState(() => query = v.trim().toLowerCase())),
+          Wrap(spacing: 12, children: [
+            for (final s in [
+              '',
+              'pendiente',
+              'activo',
+              'suspendido',
+              'borrador'
+            ])
+              ChoiceChip(
+                  selected: s == filter,
+                  label: Text(s.isEmpty
+                      ? 'Todos'
+                      : s == 'borrador'
+                          ? 'Devueltos'
+                          : businessLabel(s)),
+                  onSelected: (_) => setState(() => filter = s)),
+            SizedBox(
+                width: 195,
+                child: DropdownButton<String>(
+                    isExpanded: true,
+                    value: category,
+                    items: [
+                      for (final c in {
+                        '',
+                        ...venues.map((v) => v['categoria']).whereType<String>()
+                      })
+                        DropdownMenuItem(
+                            value: c,
+                            child: Text(c.isEmpty ? 'Todas las categorías' : c))
                     ],
-                  ),
-                  const SizedBox(height: 12),
-                  ListView.separated(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    itemCount: _restaurants.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 12),
-                    itemBuilder: (context, i) {
-                      final r = _restaurants[i];
+                    onChanged: (v) => setState(() => category = v ?? '')))
+          ]),
+          if (busy) const LinearProgressIndicator(),
+          if (notice != null) Text(notice!),
+          if (!busy &&
+              notice == null &&
+              !venues.any((r) => r['estado'] == 'pendiente'))
+            const ListTile(
+                leading: Icon(Icons.task_alt),
+                title: Text('No hay solicitudes pendientes')),
+          if (!busy && list.isEmpty)
+            const Text('Sin coincidencias. Prueba otros filtros.'),
+          for (final r in list)
+            Card(
+                child: ExpansionTile(
+                    key: ValueKey(r['id']),
+                    leading: cover(r['image_url']),
+                    title: Text(value(r['nombre'])),
+                    subtitle: Text(
+                        '${businessLabel(r["estado"])} · ${value(r["categoria"])} · @${r["username"]}'),
+                    childrenPadding: const EdgeInsets.all(16),
+                    expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                  Chip(
+                      avatar: Icon(r['estado'] == 'activo'
+                          ? Icons.verified_outlined
+                          : r['estado'] == 'suspendido'
+                              ? Icons.pause_circle
+                              : Icons.pending_outlined),
+                      label: Text(businessLabel(r['estado']))),
+                  Text(
+                      'Propietario · ${value(r["full_name"])} (@${r["username"]})'),
+                  Text(
+                      'Ubicación · ${value(r["direccion"])} · ${value(r["ciudad"])}'),
+                  Text(
+                      'Contacto · ${value(r["telefono"])} · ${value(r["sitio_web"])}'),
+                  Text(value(r['descripcion'])),
+                  const Text(
+                      'Expediente legal · Sin información en este panel'),
+                  if (r['aprobacion'] != null)
+                    Text(
+                        'Primera aprobación · ${businessTime(r["aprobacion"])}'),
+                  for (final h
+                      in history.where((v) => v['restaurante_id'] == r['id']))
+                    ListTile(
+                        leading: const Icon(Icons.history),
+                        title: Text(
+                            '${businessLabel(h["decision"])} · @${h["username"]}'),
+                        subtitle: Text(
+                            '${businessTime(h["epoch"])} · ${h["motivo"]}')),
+                  Wrap(spacing: 10, children: [
+                    for (final entry in {
+                      if (r['estado'] == 'pendiente') ...{
+                        'activo': 'Aprobar local',
+                        'borrador': 'Rechazar y devolver'
+                      },
+                      if (r['estado'] == 'activo') 'suspendido': 'Suspender',
+                      if (r['estado'] == 'suspendido') 'activo': 'Reactivar',
+                      if (admin) 'retirar': 'Desactivar definitivamente'
+                    }.entries)
+                      OutlinedButton(
+                          onPressed: busy
+                              ? null
+                              : () => decide(r, entry.key, entry.value),
+                          child: Text(entry.value))
+                  ])
+                ]))
+        ])));
+  }
 
-                      return Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: AppColors.divider),
-                        ),
-                        child: Row(
-                          children: [
-                            const Icon(Icons.storefront_rounded, color: Colors.green, size: 32),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(r.name, style: AppTextStyles.title),
-                                  Text('${r.category} • ${r.address}', style: AppTextStyles.caption),
-                                ],
-                              ),
-                            ),
-                            OutlinedButton.icon(
-                              onPressed: () => _showInspectModal(context, r),
-                              icon: const Icon(Icons.search_rounded, size: 16),
-                              label: const Text('Ver Ficha', style: TextStyle(fontSize: 12)),
-                            ),
-                            const SizedBox(width: 8),
-                            if (canDelete) IconButton(
-                              icon: const Icon(Icons.delete_outline_rounded, color: AppColors.error),
-                              tooltip: 'Desactivar restaurante',
-                              onPressed: () => _deleteRestaurant(r),
-                            ),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
-                ],
-              ),
-            ),
-    );
+  Widget cover(dynamic url) {
+    const empty = CircleAvatar(child: Icon(Icons.storefront));
+    if (url is! String ||
+        url.isEmpty ||
+        const bool.fromEnvironment('LOCAL_DEMO') &&
+            !url.startsWith('http://127.0.0.1:8080/')) return empty;
+    return ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: Image.network(url,
+            width: 46,
+            height: 46,
+            fit: BoxFit.cover,
+            errorBuilder: (_, __, ___) => empty));
   }
 }

@@ -223,11 +223,14 @@ class _RestaurantDetailScreenState extends State<RestaurantDetailScreen> with Si
       body: NestedScrollView(
         headerSliverBuilder: (context, innerBoxIsScrolled) => [
           SliverAppBar(
+            backgroundColor:const Color(0xff342219),
+            foregroundColor:Colors.white,
+            surfaceTintColor:Colors.transparent,
             leading: const Center(child: CircleAvatar(backgroundColor: Colors.black87, child: BackButton(color: Colors.white))),
             expandedHeight: 240,
             pinned: true,
             flexibleSpace: FlexibleSpaceBar(
-              title: Text(r.name, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18)),
+              title: Text(r.name,maxLines:1,overflow:TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18)),
               background: Stack(
                 fit: StackFit.expand,
                 children: [

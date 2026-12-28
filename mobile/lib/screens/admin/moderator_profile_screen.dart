@@ -1,161 +1,190 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-
-import '../../core/constants/colors.dart';
-import '../../core/constants/text_styles.dart';
 import '../../providers/auth_provider.dart';
+import '../../core/services/api_service.dart';
+import '../../core/utils/business_labels.dart';
+import 'admin_components.dart';
 import '../auth/login_screen.dart';
 
-class ModeratorProfileScreen extends StatelessWidget {
+class ModeratorProfileScreen extends StatefulWidget {
   const ModeratorProfileScreen({super.key});
+  @override
+  State<ModeratorProfileScreen> createState() => _Profile();
+}
+
+class _Profile extends State<ModeratorProfileScreen> {
+  final api = ApiService().dio;
+  Map? row;
+  bool busy = false;
+  String? error;
+  @override
+  void initState() {
+    super.initState();
+    reload();
+  }
+
+  Future<void> exit() async {
+    try {
+      await context.read<AuthProvider>().logout();
+    } catch (_) {
+      if (mounted)
+        setState(() => error = 'No se pudo confirmar el cierre de sesión.');
+      return;
+    }
+    if (mounted)
+      Navigator.pushAndRemoveUntil(context,
+          MaterialPageRoute(builder: (_) => const LoginScreen()), (_) => false);
+  }
+
+  Future<void> reload([Future<void> Function()? change]) async {
+    if (busy) return;
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      await change?.call();
+      row = (await api.get('/staff/me')).data as Map;
+    } catch (_) {
+      error =
+          'No se pudo confirmar el cambio. Revisa los datos y vuelve a consultar.';
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> edit(bool password) async {
+    var name = row!['account']['full_name'] as String? ?? '';
+    String current = '', replacement = '';
+    final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+                scrollable: true,
+                title:
+                    Text(password ? 'Cambiar contraseña' : 'Actualizar nombre'),
+                content: Column(mainAxisSize: MainAxisSize.min, children: [
+                  if (password) ...[
+                    const Text(
+                        'Se cerrarán todas tus sesiones. Vuelve a entrar con la nueva contraseña.'),
+                    TextField(
+                        obscureText: true,
+                        enableSuggestions: false,
+                        autocorrect: false,
+                        onChanged: (s) => current = s,
+                        decoration: const InputDecoration(
+                            labelText: 'Contraseña actual')),
+                    const SizedBox(height: 16),
+                    TextField(
+                        obscureText: true,
+                        enableSuggestions: false,
+                        autocorrect: false,
+                        onChanged: (s) => replacement = s,
+                        decoration: const InputDecoration(
+                            labelText: 'Contraseña nueva')),
+                  ] else
+                    TextFormField(
+                        initialValue: name,
+                        maxLength: 100,
+                        onChanged: (s) => name = s.trim(),
+                        decoration:
+                            const InputDecoration(labelText: 'Nombre completo'))
+                ]),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      child: const Text('Cancelar')),
+                  FilledButton(
+                      onPressed: () => Navigator.pop(ctx, true),
+                      child: const Text('Guardar'))
+                ]));
+    if (!mounted || ok != true) return;
+    if (!password) {
+      await reload(() async {
+        await api.put('/staff/me', data: {'name': name});
+      });
+      return;
+    }
+    setState(() => busy = true);
+    try {
+      await api.put('/staff/me/password',
+          data: {'current': current, 'replacement': replacement});
+      if (mounted) await exit();
+    } catch (_) {
+      error =
+          'Comprueba la contraseña actual y la política de la nueva contraseña.';
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final auth = context.watch<AuthProvider>();
-    final user = auth.user;
-
+    final account = row?['account'];
     return Scaffold(
-      appBar: AppBar(
-        title:const Text('Mi perfil institucional'),
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Cabecera Institucional del Moderador
-            Container(
-              padding: const EdgeInsets.all(24),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: AppColors.divider),
-                boxShadow: [
-                  BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 10, offset: const Offset(0, 4)),
-                ],
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 72,
-                    height: 72,
-                    decoration: BoxDecoration(
-                      color: Colors.purple.withValues(alpha: 0.1),
-                      shape: BoxShape.circle,
-                      border: Border.all(color: Colors.purple, width: 2),
-                    ),
-                    child: const Icon(Icons.shield_rounded, color: Colors.purple, size: 38),
-                  ),
-                  const SizedBox(width: 20),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                  Wrap(
-                          children: [
-                            Text(user?.fullName ?? 'Moderador Oficial', style: AppTextStyles.headline.copyWith(fontSize: 22)),
-                            const SizedBox(width: 10),
-                    Chip(label:Text(user?.role=='admin_sistema'?'Administrador del sistema':'Moderador',style:const TextStyle(color:Colors.white)),
-                              backgroundColor: Colors.purple,
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        Text('@${user?.username ?? 'moderador'} • ${user?.email ?? ''}', style: AppTextStyles.caption),
-                        const SizedBox(height: 8),
-                        Text(
-                          'Funcionario con permisos de supervisión, gobierno de usuarios, aprobación de locales y resolución de PQRS.',
-                          style: AppTextStyles.body.copyWith(color: AppColors.textSecondary),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 24),
-
-            // Tarjetas de Métricas de Gobierno
-            Text('Resumen de Gestión y Supervisión', style: AppTextStyles.title),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-              Expanded(child:_metricCard('Perfil',user?.role??'—',Icons.verified_user_rounded,Colors.purple)),
-              ],
-            ),
-            const SizedBox(height: 24),
-
-            // Acciones Directas
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppColors.divider),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Acciones de Cuenta e Identidad', style: AppTextStyles.title),
-                  const SizedBox(height: 12),
-                  ListTile(
-                    leading: const Icon(Icons.badge_rounded, color: AppColors.primary),
-                    title: const Text('Identificador de Empleado'),
-                    subtitle: Text(user?.id ?? '—'),
-                  ),
-                  const Divider(),
-                  ListTile(
-                    leading: const Icon(Icons.security_rounded, color: AppColors.primary),
-                    title: const Text('Seguridad de la Cuenta'),
-                    subtitle: const Text('Autenticación mediante JWT Bearer Token HMAC-SHA256'),
-                  ),
-                  const Divider(),
-                  ListTile(
-                    leading: const Icon(Icons.logout_rounded, color: AppColors.error),
-                    title: const Text('Cerrar Sesión', style: TextStyle(color: AppColors.error, fontWeight: FontWeight.bold)),
-                    onTap: () async {
-                      await auth.logout();
-                      if (!context.mounted) return;
-                      Navigator.pushAndRemoveUntil(
-                        context,
-                        MaterialPageRoute(builder: (_) => const LoginScreen()),
-                        (_) => false,
-                      );
-                    },
-                  ),
-                ],
-              ),
-            ),
+        appBar: AppBar(title: const Text('Mi perfil institucional'), actions: [
+          IconButton(
+              tooltip: 'Actualizar',
+              onPressed: busy ? null : () => reload(),
+              icon: const Icon(Icons.refresh))
+        ]),
+        body: SafeArea(
+            child: ListView(padding: const EdgeInsets.all(20), children: [
+          if (busy) const LinearProgressIndicator(),
+          if (error != null) Text(error!),
+          if (account != null) ...[
+            ListTile(
+                leading: const CircleAvatar(child: Icon(Icons.badge_outlined)),
+                title: Text(account['full_name'] ?? account['username']),
+                subtitle: Text(
+                    '@${account["username"]} · ${businessLabel(account["cargo"])}'),
+                trailing: IconButton(
+                    tooltip: 'Editar nombre',
+                    onPressed: busy ? null : () => edit(false),
+                    icon: const Icon(Icons.edit_outlined))),
+            Wrap(children: [
+              for (final v in {
+                'actuaciones': 'Actuaciones',
+                'reportes': 'Reportes atendidos',
+                'casos': 'PQRS asignadas'
+              }.entries)
+                MetricCard(v.value, '${account[v.key]}')
+            ]),
+            ListTile(
+                leading: const Icon(Icons.lock_outline),
+                title: const Text('Cambiar contraseña'),
+                onTap: busy ? null : () => edit(true)),
+            const Divider(),
+            Text('Sesiones activas',
+                style: Theme.of(context).textTheme.titleMedium),
+            const Text('Cierra los accesos que no reconozcas.'),
+            for (final v in row!['sessions'])
+              ListTile(
+                  title: Text(businessLabel(v['plataforma'])),
+                  subtitle: Text(businessTime(v['epoch'])),
+                  trailing: v['actual'] == 1 || v['actual'] == true
+                      ? const Chip(label: Text('Actual'))
+                      : TextButton(
+                          onPressed: busy
+                              ? null
+                              : () async {
+                                  if (await confirmDecision(
+                                              context,
+                                              'Cerrar sesión',
+                                              'Se revocará el acceso de este dispositivo.') !=
+                                          null &&
+                                      mounted)
+                                    reload(() async {
+                                      await api.delete(
+                                          '/staff/me/sessions/${v["id"]}');
+                                    });
+                                },
+                          child: const Text('Cerrar'))),
           ],
-        ),
-      ),
-    );
-  }
-
-  Widget _metricCard(String title, String value, IconData icon, Color color) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.06),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: color.withValues(alpha: 0.2)),
-      ),
-      child: Row(
-        children: [
-          Icon(icon, color: color, size: 28),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: AppTextStyles.caption),
-                const SizedBox(height: 2),
-                Text(value, style: AppTextStyles.title.copyWith(color: color, fontSize: 15)),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
+          const Divider(),
+          ListTile(
+              onTap: busy ? null : exit,
+              leading: const Icon(Icons.logout),
+              title: const Text('Cerrar sesión actual'))
+        ])));
   }
 }
