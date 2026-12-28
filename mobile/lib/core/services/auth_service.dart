@@ -1,8 +1,18 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 
 import '../../models/user_model.dart';
 import '../utils/token_storage.dart';
 import 'api_service.dart';
+
+/// La aplicación móvil solo admite cuentas foodie. El texto coincide con el del servidor.
+class WebOnlyAccountException implements Exception {
+  const WebOnlyAccountException();
+  static const message = 'Esta cuenta se usa desde la aplicación web de SavorSync.';
+
+  @override
+  String toString() => message;
+}
 
 class AuthResult {
   final String token;
@@ -44,12 +54,34 @@ class RegistrationChallenge {
 }
 
 class AuthService {
-  AuthService({Dio? dio, TokenStorage? tokenStorage})
+  AuthService({Dio? dio, TokenStorage? tokenStorage, bool isWeb = kIsWeb})
       : _dio = dio ?? ApiService().dio,
-        _tokenStorage = tokenStorage ?? TokenStorage();
+        _tokenStorage = tokenStorage ?? TokenStorage(),
+        _isWeb = isWeb;
 
   final Dio _dio;
   final TokenStorage _tokenStorage;
+  final bool _isWeb;
+
+  bool _webOnly(UserModel user) => !_isWeb && user.role != 'foodie';
+
+  bool _rejectedOnMobile(DioException error) {
+    final data = error.response?.data;
+    return error.response?.statusCode == 403 &&
+        data is Map && data['message'] == WebOnlyAccountException.message;
+  }
+
+  /// Revoca la sesión en el servidor si es posible y siempre la retira del dispositivo.
+  Future<Never> _closeWebOnlySession(String token) async {
+    try {
+      await _dio.post('/auth/logout', options: ApiService.authRequestOptions(token));
+    } on DioException {
+      // Sin conexión, basta con retirar la sesión local.
+    } finally {
+      await _tokenStorage.clearIfCurrentToken(token);
+    }
+    throw const WebOnlyAccountException();
+  }
 
   Future<AuthResult> login(String email, String password) async {
     try {
@@ -60,7 +92,10 @@ class AuthService {
       );
       return await _acceptSession(response.data);
     } on DioException catch (error) {
+      if (_rejectedOnMobile(error)) throw const WebOnlyAccountException();
       throw Exception(_authError(error, 'Error al iniciar sesión.'));
+    } on WebOnlyAccountException {
+      rethrow;
     } on FormatException {
       rethrow;
     } catch (_) {
@@ -170,7 +205,10 @@ class AuthService {
       await _tokenStorage.clearPendingVerification();
       return result;
     } on DioException catch (error) {
+      if (_rejectedOnMobile(error)) throw const WebOnlyAccountException();
       throw Exception(_authError(error, 'No se pudo verificar el correo.'));
+    } on WebOnlyAccountException {
+      rethrow;
     } on FormatException {
       rethrow;
     } catch (_) {
@@ -238,6 +276,7 @@ class AuthService {
     }
 
     final user = _authenticatedUser(data['user']);
+    if (_webOnly(user)) await _closeWebOnlySession(token);
     await _tokenStorage.saveToken(token);
     return AuthResult(
       token: token,
@@ -316,7 +355,9 @@ class AuthService {
         options: ApiService.authRequestOptions(token),
       );
       if (await _tokenStorage.getToken() != token) return null;
-      return _authenticatedUser(Map<String, dynamic>.from(response.data as Map));
+      final user = _authenticatedUser(Map<String, dynamic>.from(response.data as Map));
+      if (_webOnly(user)) await _closeWebOnlySession(token);
+      return user;
     } on DioException catch (error) {
       final status = error.response?.statusCode;
       if (status != 401 && status != 403) rethrow;

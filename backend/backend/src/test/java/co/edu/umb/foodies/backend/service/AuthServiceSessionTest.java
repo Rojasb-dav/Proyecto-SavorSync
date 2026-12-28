@@ -118,6 +118,21 @@ class AuthServiceSessionTest {
     }
 
     @Test
+    void ownerLoginDeclaredAsMobileIsRejectedWithoutASession() {
+        user.setRole(User.Role.restaurant_admin);
+        allowLogin();
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("X-Platform", "mobile");
+
+        assertThatThrownBy(() -> service.login(loginRequest(), request))
+                .isInstanceOfSatisfying(WebOnlyAccountException.class, error -> {
+                    assertThat(error.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+                    assertThat(error.getReason()).isEqualTo(WebOnlyAccountException.MESSAGE);
+                });
+        verifyNoInteractions(clientSessions, employeeSessions);
+    }
+
+    @Test
     void loginPropagatesPersistenceFailureWithoutReturningToken() {
         allowLogin();
         var error = new DataIntegrityViolationException("session insert failed");

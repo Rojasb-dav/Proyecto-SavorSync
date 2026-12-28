@@ -55,7 +55,7 @@ Las rutas de esta sección se expresan bajo /api/v1.
 - En modo visitante solo se conserva la primera página pública sin posición durante una hora. El cierre, la invalidación de sesión y cambios locales relevantes solicitan vaciarla. Un equipo desconectado puede conservar contenido que era público al descargarlo. No se garantiza revocación remota instantánea.
 
 
-Flutter Web y Android comparten la base `/api/v1`, configurada mediante `API_BASE_URL`. Las rutas protegidas reciben `Authorization: Bearer <token>`. `X-Platform` declara la plataforma y no concede permisos. La [matriz de autorización](AUTHORIZATION_MATRIX.md) especifica roles, titularidad, visibilidad y cobertura por ruta.
+Flutter Web y Android comparten la base `/api/v1`, configurada mediante `API_BASE_URL`. Las rutas protegidas reciben `Authorization: Bearer <token>`. `X-Platform` declara la plataforma y no concede permisos. Con `mobile` explícito, `/auth/login` y `/auth/email/verify` solo abren sesión a cuentas `foodie`. Las demás reciben 403 «Esta cuenta se usa desde la aplicación web de SavorSync.». Sin encabezado no se aplica esta regla. La [matriz de autorización](AUTHORIZATION_MATRIX.md) especifica roles, titularidad, visibilidad y cobertura por ruta.
 
 ## Identidad, sesiones y archivos
 
@@ -63,7 +63,7 @@ Flutter Web y Android comparten la base `/api/v1`, configurada mediante `API_BAS
 |---|---|---|
 | POST `/auth/register` | Entrada `RegisterRequest`. 202 `RegistrationResponse` con `verificationRequired`, `challengeId`, `expiresInMs` y `requestedRole`. No crea sesión. | Público. sólo `foodie` y solicitud `restaurant_admin`. El tipo solicitado se conserva separado del rol efectivo. |
 | POST `/auth/email/verification` | Reenvío validado. 202 `RegistrationResponse`. | Público y limitado por identidad/origen. No devuelve el código. |
-| POST `/auth/email/verify` | `EmailVerificationRequest` con desafío y seis dígitos. AuthResponse sólo tras verificar y persistir sesión. Si el cliente es Foodie y pidió `restaurant_admin` al registrarse, la misma transacción deja una única solicitud PQRS `recibida`. | Público. Código de un solo uso. Un desafío inválido, vencido o sin identidad central coherente recibe 400. |
+| POST `/auth/email/verify` | `EmailVerificationRequest` con desafío y seis dígitos. AuthResponse sólo tras verificar y persistir sesión. Si el cliente es Foodie y pidió `restaurant_admin` al registrarse, la misma transacción deja una única solicitud PQRS `recibida`. Si el móvil verifica una cuenta de otro rol, el correo queda verificado y responde 403 sin sesión. | Público. Código de un solo uso. Un desafío inválido, vencido o sin identidad central coherente recibe 400. |
 | POST `/auth/login` | Credenciales. 200 AuthResponse con Bearer y expiración positiva. | Cuenta activa, correo verificado e identidad central coincidente por tipo, ID, correo y nombre de usuario. La contraseña incorrecta, el exceso de 72 bytes UTF-8 o una identidad incoherente reciben 401. Las credenciales válidas de una cuenta inactiva o sin verificar reciben 403 sin sesión. |
 | POST `/auth/forgot-password` | `ForgotPasswordRequest`. 202 con mensaje genérico. | Público. no confirma si la cuenta existe. |
 | POST `/auth/reset-password` | `ResetPasswordRequest` con email, código y contraseña nueva. 200, 400 si el desafío no es válido. | Código PASSWORD_RESET de un solo uso. revoca sesiones de esa identidad. |

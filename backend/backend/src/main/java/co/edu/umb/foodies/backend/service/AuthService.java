@@ -103,19 +103,22 @@ public class AuthService {
         if (user != null
                 && passwordEncoder.matches(req.getPassword(), user.getPassword())
                 && identities.matchesForUpdate("client", user.getId(), user.getEmail(), user.getUsername())) {
+            if (user.getRole() != User.Role.foodie) rejectMobile(httpReq);
             requireLoginEligibility(user.getIsActive(), user.getEmailVerified());
             return createClientSession(user, httpReq);
         }
         if (employee != null
                 && passwordEncoder.matches(req.getPassword(), employee.getPassword())
                 && identities.matchesForUpdate("employee", employee.getId(), employee.getEmail(), employee.getUsername())) {
+            rejectMobile(httpReq);
             requireLoginEligibility(employee.getIsActive(), employee.getEmailVerified());
             return createEmployeeSession(employee, httpReq);
         }
         throw invalidCredentials();
     }
 
-    @Transactional
+    // El rechazo móvil conserva el correo ya verificado. Cualquier otro error revierte todo.
+    @Transactional(noRollbackFor = WebOnlyAccountException.class)
     public AuthResponse verifyEmail(String challengeId, String code, HttpServletRequest httpReq) {
         var purpose = PasswordResetToken.Purpose.EMAIL_VERIFICATION;
         var target = passwordResetTokenRepository.findChallengeIdentity(challengeId, purpose).orElse(null);
@@ -130,6 +133,7 @@ public class AuthService {
                     || !verifyChallengeFor(target, challengeId, code)) return null;
             user.setEmailVerified(true);
             userRepository.saveAndFlush(user);
+            if (user.getRole() != User.Role.foodie) rejectMobile(httpReq);
             if (user.getRole() == User.Role.foodie
                     && "restaurant_admin".equals(identities.requestedRole("client", user.getId()))) {
                 identityService.requestRestaurantAdmin(user.getId(), DEFAULT_RESTAURANT_REQUEST);
@@ -144,6 +148,7 @@ public class AuthService {
                 || !verifyChallengeFor(target, challengeId, code)) return null;
         employee.setEmailVerified(true);
         employeeRepository.saveAndFlush(employee);
+        rejectMobile(httpReq);
         return createEmployeeSession(employee, httpReq);
     }
 
@@ -413,6 +418,13 @@ public class AuthService {
                 .expiresInMs(ttl)
                 .user(UserResponse.fromSelf(employee))
                 .build();
+    }
+
+    /** Solo actúa si el cliente declara "mobile". Sin encabezado se conserva el acceso. */
+    private static void rejectMobile(HttpServletRequest request) {
+        if (request != null && "mobile".equalsIgnoreCase(request.getHeader("X-Platform"))) {
+            throw new WebOnlyAccountException();
+        }
     }
 
     private static ClientSession.Platform resolveClientPlatform(HttpServletRequest request) {

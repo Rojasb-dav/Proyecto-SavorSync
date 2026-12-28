@@ -60,6 +60,10 @@ class AuthProvider extends ChangeNotifier {
       _status = _user == null
           ? AuthStatus.unauthenticated
           : AuthStatus.authenticated;
+    } on WebOnlyAccountException catch (error) {
+      _user = null;
+      _status = AuthStatus.unauthenticated;
+      _sessionNotice = _message(error);
     } catch (_) {
       _user = null;
       _status = AuthStatus.unavailable;
@@ -211,6 +215,13 @@ class AuthProvider extends ChangeNotifier {
       await _authService.clearPendingVerification();
       _clearPendingVerification();
       return true;
+    } on WebOnlyAccountException catch (error) {
+      // El correo quedó verificado: el código ya no sirve y la cuenta sigue en la web.
+      await _authService.clearPendingVerification();
+      _clearPendingVerification();
+      _error = _message(error);
+      _sessionNotice = _error;
+      return false;
     } catch (error) {
       _error = _message(error);
       return false;

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import '../../core/services/live_sync.dart';
 import '../notifications/notification_center_screen.dart';
@@ -65,6 +66,9 @@ class _RoleBasedShellState extends State<RoleBasedShell> {
     if (user == null || role == 'foodie' || role == 'visitante') {
       return const HomeScreen();
     }
+
+    // Los paneles son solo de la web.
+    if (!kIsWeb) return const LoginScreen();
 
     // 2. Administrador de Restaurante -> Panel Web / Adaptativo completo (NavigationRail)
     if (role == 'restaurant_admin') {

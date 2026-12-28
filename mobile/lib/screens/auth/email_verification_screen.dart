@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/constants/colors.dart';
 import '../../core/constants/text_styles.dart';
+import '../../core/services/auth_service.dart';
 import '../../providers/auth_provider.dart';
 import '../shell/role_based_shell.dart';
 import 'login_screen.dart';
@@ -66,6 +67,13 @@ class _EmailVerificationScreenState extends State<EmailVerificationScreen> {
     final auth = context.read<AuthProvider>();
     final verified = await auth.verifyPendingEmail(code);
     if (!mounted) return;
+    if (!verified && auth.error == WebOnlyAccountException.message) {
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(builder: (_) => const LoginScreen()),
+        (_) => false,
+      );
+      return;
+    }
     if (!verified) {
       _showMessage(auth.error ?? 'No se pudo verificar el correo.');
       return;

@@ -411,6 +411,90 @@ class SessionMySqlTest {
     }
 
     @Test
+    void mobileAcceptsOnlyFoodiesAndWebAcceptsEveryRole() {
+        String webOnly = "Esta cuenta se usa desde la aplicación web de SavorSync.";
+        RegisteredUser owner = registerAndVerify("duenio", "restaurant_admin");
+        jdbc.update("UPDATE clientes SET rol='restaurant_admin' WHERE id=?", owner.userId());
+        Map<String, String> accounts = Map.of(
+                "foodie", registerAndVerify("comensal", "foodie").email(),
+                "restaurant_admin", owner.email(),
+                "moderador", createEmployee("moderador", true).getEmail(),
+                "admin_sistema", createEmployee("admin_sistema", true).getEmail());
+
+        accounts.forEach((role, email) -> {
+            int before = sessionsOf(email);
+            for (String platform : new String[]{"web", null}) {
+                ResponseEntity<Map> accepted = loginFrom(platform, email, "V32-safe-test-password");
+                assertThat(accepted.getStatusCode()).as("%s desde %s", role, platform).isEqualTo(HttpStatus.OK);
+                assertThat(((Map<?, ?>) accepted.getBody().get("user")).get("role")).isEqualTo(role);
+            }
+            assertThat(sessionsOf(email)).isEqualTo(before + 2);
+
+            ResponseEntity<Map> mobile = loginFrom("mobile", email, "V32-safe-test-password");
+            if (role.equals("foodie")) {
+                assertThat(mobile.getStatusCode()).isEqualTo(HttpStatus.OK);
+                assertThat(sessionsOf(email)).isEqualTo(before + 3);
+            } else {
+                assertThat(mobile.getStatusCode()).as(role).isEqualTo(HttpStatus.FORBIDDEN);
+                assertThat(mobile.getBody().get("message")).isEqualTo(webOnly);
+                assertThat(mobile.getBody()).doesNotContainKey("token");
+                assertThat(sessionsOf(email)).isEqualTo(before + 2);
+            }
+
+            for (String platform : new String[]{"web", "mobile"}) {
+                ResponseEntity<Map> wrong = loginFrom(platform, email, "contrasena-incorrecta");
+                assertThat(wrong.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+                assertThat(wrong.getBody().get("message")).isEqualTo("Credenciales inválidas.");
+            }
+        });
+    }
+
+    @Test
+    void mobileVerificationConfirmsTheEmailOfAWebAccountWithoutOpeningASession() {
+        String username = unique("duenio");
+        String ownerEmail = username + "@example.test";
+        register(ownerEmail, username, "V32-safe-test-password", "restaurant_admin");
+        jdbc.update("UPDATE clientes SET rol='restaurant_admin' WHERE email=?", ownerEmail);
+        assertMobileVerificationOpensNoSession(ownerEmail, "clientes");
+
+        for (String role : List.of("moderador", "admin_sistema")) {
+            String email = createEmployee(role, false).getEmail();
+            http.postForEntity("/api/v1/auth/email/verification",
+                    Map.of("email", email, "password", "V32-safe-test-password"), RegistrationResponse.class);
+            assertMobileVerificationOpensNoSession(email, "empleados");
+        }
+    }
+
+    private void assertMobileVerificationOpensNoSession(String email, String table) {
+        // Sin verificar, el móvil ya indica usar la web y no pide el código.
+        assertThat(loginFrom("mobile", email, "V32-safe-test-password").getBody().get("message"))
+                .isEqualTo("Esta cuenta se usa desde la aplicación web de SavorSync.");
+        VerificationCode proof = extractCode(lastMail());
+        HttpHeaders mobile = new HttpHeaders();
+        mobile.set("X-Platform", "mobile");
+        ResponseEntity<Map> response = http.postForEntity("/api/v1/auth/email/verify", new HttpEntity<>(
+                Map.of("challengeId", proof.challengeId(), "code", proof.code()), mobile), Map.class);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(response.getBody().get("message"))
+                .isEqualTo("Esta cuenta se usa desde la aplicación web de SavorSync.");
+        assertThat(count("SELECT COUNT(*) FROM " + table + " WHERE email=? AND email_verified=1", email)).isEqualTo(1);
+        assertThat(sessionsOf(email)).isZero();
+        assertThat(loginFrom("web", email, "V32-safe-test-password").getStatusCode()).isEqualTo(HttpStatus.OK);
+    }
+
+    private ResponseEntity<Map> loginFrom(String platform, String email, String password) {
+        HttpHeaders headers = new HttpHeaders();
+        if (platform != null) headers.set("X-Platform", platform);
+        return http.postForEntity("/api/v1/auth/login",
+                new HttpEntity<>(Map.of("email", email, "password", password), headers), Map.class);
+    }
+
+    private int sessionsOf(String email) {
+        return count("SELECT COUNT(*) FROM sesiones_cliente s JOIN clientes c ON c.id=s.cliente_id WHERE c.email=?", email)
+                + count("SELECT COUNT(*) FROM sesiones_empleado s JOIN empleados e ON e.id=s.empleado_id WHERE e.email=?", email);
+    }
+
+    @Test
     void emailOnlyResendDoesNotDiscloseTheAccountOrInvalidateItsChallenge() {
         String username = unique("private");
         String email = username + "@example.test";
