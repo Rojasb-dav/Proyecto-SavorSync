@@ -908,6 +908,8 @@ class SessionMySqlTest {
         assertThat(status(HttpMethod.PUT, route, second.token(), Map.of("name", "Intruso"))).isEqualTo(403);
         assertThat(status(HttpMethod.POST, route + "/menu", second.token(), Map.of("name", "Intruso"))).isEqualTo(403);
         assertThat(status(HttpMethod.PUT, route + "/status", first.token(), Map.of("status", "activo"))).isEqualTo(403);
+        assertThat(status(HttpMethod.PUT, route + "/status", adminToken, Map.of("status", "activo"))).isEqualTo(409);
+        assertThat(status(HttpMethod.PUT, "/api/v1/business/" + id + "/legal", first.token(), legalBody(first.userId()))).isEqualTo(200);
         assertThat(status(HttpMethod.PUT, route + "/status", adminToken, Map.of("status", "activo"))).isEqualTo(200);
         assertThat(status(HttpMethod.PUT, route + "/status", adminToken, Map.of("status", "activo"))).isEqualTo(409);
         assertThat(count("SELECT COUNT(*) FROM restaurantes WHERE id=? AND aprobado_por=?", id, admin.getId())).isEqualTo(1);
@@ -1523,6 +1525,7 @@ class SessionMySqlTest {
         var result=co.edu.umb.foodies.backend.service.DeliveryEvents.Result.RETRYABLE;
         org.mockito.Mockito.when(transport.send(org.mockito.ArgumentMatchers.any())).thenReturn(result,co.edu.umb.foodies.backend.service.DeliveryEvents.Result.INVALID_DEVICE);
         var worker=new co.edu.umb.foodies.backend.service.NoticeOutbox(jdbc,transaction,java.util.List.of(transport));
+        jdbc.update("UPDATE entregas_aviso SET siguiente=NOW()+INTERVAL 1 HOUR WHERE canal='email'");
         worker.drain();
         assertThat(count(query+" AND e.intentos=1 AND e.estado='pendiente'",actor.userId())).isOne();
         jdbc.update("UPDATE entregas_aviso e JOIN notificaciones_cliente n ON n.id=e.aviso_cliente SET siguiente=NOW() WHERE n.cliente_id=?",actor.userId());
@@ -1533,6 +1536,227 @@ class SessionMySqlTest {
         authService.logout(actor.token());
         assertThat(count(active,actor.userId())).isZero();
         worker.expire();
+    }
+
+    private Map<String,Object> legalBody(String owner){
+        return Map.of("businessName","Sabores de Prueba SAS","taxId","900.123.456-7","documentUrl",recordAsset(owner,"legal"));
+    }
+
+    private String venue(RegisteredUser owner,String state){
+        String id=UUID.randomUUID().toString();
+        jdbc.update("INSERT INTO restaurantes(id,owner_id,nombre,direccion,ciudad,categoria,estado) VALUES(?,?,?,'Calle','Demo',?,?)",
+            id,owner.userId(),"Local "+id.substring(0,8),"cat"+id.substring(0,8),state);
+        return id;
+    }
+
+    private Map read(String route,String token){
+        var response=http.exchange(route,HttpMethod.GET,new HttpEntity<>(headers(token)),Map.class);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        return response.getBody();
+    }
+
+    @Test
+    void retriedPublicationReturnsTheSamePostWithoutRepeatingNotices() throws Exception {
+        var author=registerAndVerify("dupAuthor","foodie");
+        var other=registerAndVerify("dupOther","foodie");
+        assertThat(status(HttpMethod.POST,"/api/v1/follows/"+author.userId(),other.token(),null)).isEqualTo(200);
+        var owner=restaurantOwner("dupOwner");
+        String id=venue(owner,"activo"),attempt=UUID.randomUUID().toString();
+        var body=Map.of("id",attempt,"content","Un solo intento","rating",4,"restaurantId",id,
+            "imageUrls",List.of(recordAsset(author.userId(),"retry")));
+        assertThat(runTogether(()->status(HttpMethod.POST,"/api/v1/posts",author.token(),body),
+            ()->status(HttpMethod.POST,"/api/v1/posts",author.token(),body))).containsExactly(201,201);
+        var again=http.exchange("/api/v1/posts",HttpMethod.POST,new HttpEntity<>(body,headers(author.token())),PostDTO.class).getBody();
+        assertThat(again.getId()).isEqualTo(attempt);
+        assertThat(again.getContent()).isEqualTo("Un solo intento");
+        assertThat(again.getImageUrls()).hasSize(1);
+        assertThat(count("SELECT COUNT(*) FROM publicaciones WHERE cliente_id=?",author.userId())).isOne();
+        String notices="SELECT COUNT(*) FROM notificaciones_cliente WHERE recurso='post' AND recurso_id=? AND cliente_id=?";
+        assertThat(count(notices,attempt,owner.userId())).isOne();
+        assertThat(count(notices,attempt,other.userId())).isOne();
+        var stolen=Map.of("id",attempt,"content","Ajeno");
+        assertThat(status(HttpMethod.POST,"/api/v1/posts",other.token(),stolen)).isEqualTo(409);
+        assertThat(jdbc.queryForObject("SELECT contenido FROM publicaciones WHERE id=?",String.class,attempt)).isEqualTo("Un solo intento");
+        assertThat(status(HttpMethod.POST,"/api/v1/posts",author.token(),Map.of("id","1-1-1-1-1","content","Mal"))).isEqualTo(400);
+        String shared=UUID.randomUUID().toString();
+        var race=Map.of("id",shared,"content","Carrera");
+        assertThat(runTogether(()->status(HttpMethod.POST,"/api/v1/posts",author.token(),race),
+            ()->status(HttpMethod.POST,"/api/v1/posts",other.token(),race))).containsExactlyInAnyOrder(201,409);
+        assertThat(status(HttpMethod.DELETE,"/api/v1/posts/"+attempt,author.token(),null)).isIn(200,204);
+        assertThat(status(HttpMethod.POST,"/api/v1/posts",author.token(),body)).isEqualTo(409);
+    }
+
+    @Test
+    void monthlyReportsAreContiguousAtTheEndOfTheMonth(){
+        for(int day:new int[]{28,29,30,31}){
+            var owner=restaurantOwner("month"+day);
+            String id=venue(owner,"activo");
+            assertThat(status(HttpMethod.PUT,"/api/v1/business/"+id+"/schedule?frequency=mensual",owner.token(),null)).isEqualTo(200);
+            jdbc.update("UPDATE informes_programados SET siguiente=? WHERE restaurante_id=?",java.time.LocalDate.of(2027,1,day),id);
+            for(int i=0;i<15;i++)analytics.generate(java.time.LocalDate.of(2028,3,31));
+            var rows=jdbc.queryForList("SELECT CAST(desde AS CHAR) a,CAST(hasta AS CHAR) b FROM informes_generados WHERE restaurante_id=? ORDER BY desde",id);
+            assertThat(rows).as("día %d",day).hasSize(15);
+            for(int i=0;i<rows.size();i++){
+                var from=java.time.LocalDate.parse(rows.get(i).get("a").toString());
+                assertThat(from.getDayOfMonth()).isEqualTo(Math.min(day,from.lengthOfMonth()));
+                if(i>0)assertThat(from).isEqualTo(java.time.LocalDate.parse(rows.get(i-1).get("b").toString()).plusDays(1));
+            }
+            assertThat(rows.get(0).get("a")).isEqualTo("2026-12-"+day);
+            assertThat(count("SELECT COUNT(*) FROM informes_programados WHERE restaurante_id=? AND siguiente=?",id,
+                java.time.LocalDate.of(2028,4,Math.min(day,30)))).isOne();
+        }
+    }
+
+    @Test
+    void threeDistinctReportersHoldThePostOnceAndApprovalRestoresIt() throws Exception {
+        var author=registerAndVerify("heldAuthor","foodie");
+        var people=new java.util.ArrayList<RegisteredUser>();
+        for(int i=0;i<4;i++)people.add(registerAndVerify("heldObs"+i,"foodie"));
+        var moderator=createEmployee("moderador",true);
+        String staff=login(moderator.getEmail());
+        String post=postService.createPost(PostDTO.builder().content("Contenido reportado").build(),author.userId()).getId();
+        var body=Map.of("type","publicacion","id",post,"reason","spam");
+        String held="SELECT COUNT(*) FROM publicaciones WHERE id=? AND estado='en_revision'";
+        String notices="SELECT COUNT(*) FROM notificaciones_empleado n JOIN reportes_contenido r ON r.id=n.recurso_id WHERE n.tipo='publicacion_revision' AND n.empleado_id=? AND r.contenido_id=?";
+        for(int i=0;i<3;i++)assertThat(status(HttpMethod.POST,"/api/v1/reports",people.get(0).token(),body)).isEqualTo(201);
+        assertThat(count(held,post)).isZero();
+        assertThat(count(notices,moderator.getId(),post)).isZero();
+        assertThat(http.getForObject("/api/v1/posts",String.class)).contains(post);
+        assertThat(runTogether(()->status(HttpMethod.POST,"/api/v1/reports",people.get(1).token(),body),
+            ()->status(HttpMethod.POST,"/api/v1/reports",people.get(2).token(),body))).containsExactly(201,201);
+        assertThat(count(held,post)).isOne();
+        assertThat(http.getForObject("/api/v1/posts",String.class)).doesNotContain(post);
+        assertThat(status(HttpMethod.POST,"/api/v1/reports",people.get(3).token(),body)).isEqualTo(404);
+        assertThat(count(notices,moderator.getId(),post)).isOne();
+        assertThat(count("""
+            SELECT COUNT(*) FROM entregas_aviso e JOIN notificaciones_empleado n ON n.id=e.aviso_empleado
+            JOIN reportes_contenido r ON r.id=n.recurso_id WHERE e.canal='email' AND n.empleado_id=? AND r.contenido_id=?
+            """,moderator.getId(),post)).isOne();
+        String report=jdbc.queryForObject("SELECT id FROM reportes_contenido WHERE contenido_id=? ORDER BY id LIMIT 1",String.class,post);
+        assertThat(status(HttpMethod.PUT,"/api/v1/staff/"+report,staff,Map.of("action","aprobado","note","Cumple las normas"))).isEqualTo(200);
+        assertThat(http.getForObject("/api/v1/posts",String.class)).contains(post);
+        assertThat(count("SELECT COUNT(*) FROM reportes_contenido WHERE contenido_id=? AND estado<>'resuelto'",post)).isZero();
+        assertThat(count("SELECT COUNT(*) FROM acciones_moderacion a JOIN reportes_contenido r ON r.id=a.reporte_id WHERE r.contenido_id=?",post)).isEqualTo(5);
+        assertThat(status(HttpMethod.POST,"/api/v1/reports",people.get(3).token(),body)).isEqualTo(201);
+        assertThat(count(held,post)).isZero();
+    }
+
+    @Test
+    void newAccountsReceiveEmailByDefaultAndCanTurnItOff() throws Exception {
+        var client=registerAndVerify("mailown","foodie");
+        String rows="SELECT COUNT(*) FROM preferencias_aviso WHERE cliente_id=? AND canal='email' AND habilitada=1";
+        assertThat(count(rows,client.userId())).isEqualTo(5);
+        assertThat(count(rows+" AND tipo IN ('like','comentario','seguidor','promocion')",client.userId())).isZero();
+        var staff=createEmployee("moderador",true);
+        assertThat(count("SELECT COUNT(*) FROM preferencias_aviso WHERE empleado_id=? AND canal='email' AND tipo='publicacion_revision' AND habilitada=1",staff.getId())).isOne();
+
+        var brevo=mock(co.edu.umb.foodies.backend.service.BrevoSecurityEmailProvider.class);
+        var sent=new java.util.ArrayList<co.edu.umb.foodies.backend.service.SecurityEmailEvent>();
+        when(brevo.send(any())).thenAnswer(call->{
+            sent.add(call.getArgument(0));
+            return co.edu.umb.foodies.backend.service.SecurityEmailProvider.Delivery.ACCEPTED;
+        });
+        var worker=new co.edu.umb.foodies.backend.service.NoticeOutbox(jdbc,transaction,
+            List.of(new co.edu.umb.foodies.backend.service.NoticeEmailTransport(jdbc,brevo)));
+        String mine="UPDATE entregas_aviso SET siguiente=IF(aviso_cliente IN (SELECT id FROM notificaciones_cliente WHERE cliente_id=?),NOW(6),NOW()+INTERVAL 1 HOUR) WHERE estado='pendiente'";
+        Runnable deliver=()->{jdbc.update(mine,client.userId());worker.drain();};
+
+        var ticket=http.exchange("/api/v1/pqrs",HttpMethod.POST,new HttpEntity<>(Map.of("tipo","queja","asunto","Correo","descripcion","Detalle"),
+            headers(client.token())),Map.class).getBody();
+        deliver.run();
+        assertThat(sent).singleElement().satisfies(mail->{
+            assertThat(mail.recipient()).isEqualTo(client.email());
+            assertThat(mail.text()).contains("Radicado: "+ticket.get("id"),"Estado: recibida");
+        });
+        sent.clear();
+
+        var owner=restaurantOwner("mailVenue");
+        String id=venue(owner,"activo");
+        var booking=http.exchange("/api/v1/reservations",HttpMethod.POST,new HttpEntity<>(Map.of("restaurantId",id,"numPersonas",2,
+            "fechaReserva",java.time.LocalDate.now().plusDays(3).toString(),"horaReserva","12:00:00"),headers(client.token())),Map.class).getBody();
+        assertThat(status(HttpMethod.PUT,"/api/v1/reservations/"+booking.get("id"),owner.token(),Map.of("estado","confirmada","status","confirmada"))).isEqualTo(200);
+        String post=postService.createPost(PostDTO.builder().content("Muy bien").restaurantId(id).build(),client.userId()).getId();
+        assertThat(status(HttpMethod.PUT,"/api/v1/business/"+id+"/reviews/"+post,owner.token(),Map.of("text","Gracias"))).isEqualTo(200);
+        assertThat(status(HttpMethod.POST,"/api/v1/business/"+id+"/team",owner.token(),
+            Map.of("username",client.username(),"job","Anfitrión","permission","agenda"))).isIn(200,201);
+        jdbc.update("INSERT INTO notificaciones_cliente(id,cliente_id,tipo,titulo,canal,recurso,recurso_id) VALUES(UUID(),?,'moderacion','Aviso','in_app','moderation',UUID())",client.userId());
+        deliver.run();
+        assertThat(sent).extracting(mail->mail.subject()).containsExactlyInAnyOrder("Actualización de reserva",
+            "Un restaurante respondió tu reseña","Novedad de equipo e invitaciones","Aviso de moderación");
+        assertThat(sent).filteredOn(mail->mail.subject().equals("Actualización de reserva")).singleElement()
+            .satisfies(mail->assertThat(mail.text()).contains("Estado: confirmada","12:00"));
+        sent.clear();
+
+        assertThat(status(HttpMethod.PUT,"/api/v1/inbox/preferences",client.token(),Map.of("type","pqrs","channel","email","enabled",false))).isEqualTo(200);
+        assertThat(status(HttpMethod.POST,"/api/v1/pqrs",client.token(),Map.of("tipo","queja","asunto","Sin correo","descripcion","Detalle"))).isEqualTo(201);
+        deliver.run();
+        assertThat(sent).isEmpty();
+    }
+
+    @Test
+    void legalRecordIsRequiredPrivateAndLockedAfterApproval(){
+        var owner=restaurantOwner("legalOwn");
+        var stranger=restaurantOwner("legalOther");
+        var foodie=registerAndVerify("legalFood","foodie");
+        var moderator=createEmployee("moderador",true);
+        String staff=login(moderator.getEmail()),id=venue(owner,"pendiente");
+        String route="/api/v1/business/"+id+"/legal",approval="/api/v1/restaurants/"+id+"/status";
+        assertThat(read(route,owner.token())).isEmpty();
+        var rejected=http.exchange(approval,HttpMethod.PUT,new HttpEntity<>(Map.of("status","activo"),headers(staff)),Map.class);
+        assertThat(rejected.getStatusCode().value()).isEqualTo(409);
+        assertThat(rejected.getBody().get("message").toString()).contains("documentación legal");
+        var body=legalBody(owner.userId());
+        assertThat(status(HttpMethod.PUT,route,stranger.token(),body)).isEqualTo(403);
+        assertThat(status(HttpMethod.GET,route,foodie.token(),null)).isEqualTo(403);
+        for(var bad:List.of(Map.of("businessName"," "),Map.of("taxId","ABC"),Map.of("documentUrl",""))){
+            var wrong=new java.util.HashMap<String,Object>(body);
+            wrong.putAll(bad);
+            assertThat(status(HttpMethod.PUT,route,owner.token(),wrong)).isEqualTo(400);
+        }
+        assertThat(status(HttpMethod.PUT,route,owner.token(),legalBody(stranger.userId()))).isEqualTo(403);
+        assertThat(status(HttpMethod.PUT,route,owner.token(),body)).isEqualTo(200);
+        assertThat(read(route,owner.token())).containsEntry("taxId","900123456-7");
+        assertThat(status(HttpMethod.GET,route,stranger.token(),null)).isEqualTo(403);
+        assertThat(status(HttpMethod.GET,"/api/v1/staff/venues",owner.token(),null)).isEqualTo(403);
+        assertThat(http.exchange("/api/v1/staff/venues",HttpMethod.GET,new HttpEntity<>(headers(staff)),String.class).getBody())
+            .contains("900123456-7",body.get("documentUrl").toString());
+        assertThat(status(HttpMethod.PUT,approval,staff,Map.of("status","activo"))).isEqualTo(200);
+        assertThat(count("SELECT COUNT(*) FROM notificaciones_cliente WHERE cliente_id=? AND recurso='approval' AND tipo='moderacion' AND titulo='Establecimiento aprobado'",owner.userId())).isOne();
+        assertThat(count("SELECT COUNT(*) FROM notificaciones_cliente WHERE cliente_id=? AND tipo='promocion'",owner.userId())).isZero();
+        for(String open:List.of("/api/v1/restaurants","/api/v1/restaurants/"+id,"/api/v1/restaurants/"+id+"/details"))
+            assertThat(http.getForObject(open,String.class)).doesNotContain("900123456-7","Sabores de Prueba",body.get("documentUrl").toString());
+        assertThat(status(HttpMethod.PUT,route,owner.token(),legalBody(owner.userId()))).isEqualTo(409);
+    }
+
+    @Test
+    void dishInterestCountsOncePerPersonAndDayWithoutTheOwner() throws Exception {
+        var owner=restaurantOwner("dishOwn");
+        var a=registerAndVerify("dishA","foodie");
+        var b=registerAndVerify("dishB","foodie");
+        String id=venue(owner,"activo"),menu="/api/v1/restaurants/"+id+"/menu";
+        var day=java.time.LocalDate.now(java.time.ZoneId.of("America/Bogota"));
+        String report="/api/v1/business/"+id+"/analytics?from="+day+"&to="+day;
+        assertThat((List<?>)read(report,owner.token()).get("dishes")).isEmpty();
+        assertThat((Map<String,Object>)read(report,owner.token()).get("sample"))
+            .containsEntry("people",0).containsEntry("owners",0).containsEntry("peopleNeeded",5).containsEntry("ownersNeeded",3);
+        for(String name:List.of("Ajiaco","Bandeja"))
+            assertThat(status(HttpMethod.POST,menu,owner.token(),Map.of("name",name,"price",20000,"category","Fuertes"))).isEqualTo(201);
+        String first=jdbc.queryForObject("SELECT id FROM menu_restaurante WHERE restaurante_id=? AND nombre='Ajiaco'",String.class,id);
+        String second=jdbc.queryForObject("SELECT id FROM menu_restaurante WHERE restaurante_id=? AND nombre='Bandeja'",String.class,id);
+        assertThat(runTogether(()->status(HttpMethod.POST,menu+"/"+second+"/view",a.token(),null),
+            ()->status(HttpMethod.POST,menu+"/"+second+"/view",a.token(),null))).containsExactly(204,204);
+        assertThat(status(HttpMethod.POST,menu+"/"+second+"/view",b.token(),null)).isEqualTo(204);
+        assertThat(status(HttpMethod.POST,menu+"/"+first+"/view",a.token(),null)).isEqualTo(204);
+        assertThat(status(HttpMethod.POST,menu+"/"+first+"/view",owner.token(),null)).isEqualTo(403);
+        assertThat(status(HttpMethod.POST,menu+"/"+first+"/view",null,null)).isEqualTo(401);
+        assertThat(status(HttpMethod.POST,"/api/v1/restaurants/"+venue(owner,"activo")+"/menu/"+first+"/view",a.token(),null)).isEqualTo(404);
+        var dishes=(List<Map<String,Object>>)read(report,owner.token()).get("dishes");
+        assertThat(dishes).extracting(row->row.get("nombre")+":"+row.get("aperturas")).containsExactly("Bandeja:2","Ajiaco:1");
+        jdbc.update("UPDATE intereses_plato SET dia=dia-INTERVAL 1 DAY WHERE plato_id=? AND cliente_id=?",second,a.userId());
+        assertThat(status(HttpMethod.POST,menu+"/"+second+"/view",a.token(),null)).isEqualTo(204);
+        assertThat(count("SELECT COUNT(*) FROM intereses_plato WHERE plato_id=?",second)).isEqualTo(3);
+        assertThat(status(HttpMethod.DELETE,menu+"/"+second,owner.token(),null)).isEqualTo(204);
+        assertThat(count("SELECT COUNT(*) FROM intereses_plato WHERE plato_id=?",second)).isZero();
     }
 
     private int status(HttpMethod method, String route, String token, Object body) {
