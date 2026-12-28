@@ -125,6 +125,16 @@ public class PostService {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Debes iniciar sesión");
         }
         User user = requireFoodieForUpdate(targetUserId);
+        String attempt = attemptId(dto.getId());
+        if (attempt != null) {
+            Post previous = postRepository.findById(attempt).orElse(null);
+            if (previous != null) {
+                if (!user.getId().equals(previous.getUser().getId()) || previous.getDeletedAt() != null) {
+                    throw new ResponseStatusException(HttpStatus.CONFLICT, "Este intento de publicación ya no está disponible.");
+                }
+                return mapPosts(List.of(previous), user.getId()).get(0);
+            }
+        }
         String restaurantId = resolveRestaurantId(dto);
 
         if (dto.getContent() == null || dto.getContent().isBlank() || dto.getContent().length() > 500) {
@@ -137,7 +147,7 @@ public class PostService {
         }
 
         Post post = Post.builder()
-                .id(UUID.randomUUID().toString())
+                .id(attempt == null ? UUID.randomUUID().toString() : attempt)
                 .user(user)
                 .restaurantId(restaurantId)
                 .contenido(dto.getContent().trim())
@@ -162,7 +172,13 @@ public class PostService {
                     .postId(post.getId()).post(post).clientId(user.getId()).url(url)
                     .orderIndex(post.getImages().size()).createdAt(LocalDateTime.now()).build());
         }
-        post = postRepository.saveAndFlush(post);
+        try {
+            post = postRepository.saveAndFlush(post);
+        } catch (org.springframework.dao.DataIntegrityViolationException collision) {
+            // Dos cuentas no comparten bloqueo: la llave primaria decide si usan el mismo identificador.
+            if (attempt == null) throw collision;
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Este intento de publicación ya no está disponible.");
+        }
         for (String url : urls) {
             if (!assetRegistry.attachIfOwned("client", user.getId(), url, "post", post.getId())) {
                 throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Imagen no disponible para esta cuenta.");
@@ -173,6 +189,18 @@ public class PostService {
                 restaurantRepository.findById(restaurantId).filter(PostService::isPublicRestaurant).orElse(null);
         if(!draft) published(post,user,restaurant);
         return toDTO(post, restaurant, 0, false);
+    }
+
+    /** Identificador que el cliente genera una vez por intento y repite al reintentar. */
+    private static String attemptId(String value) {
+        if (value == null || value.isBlank()) return null;
+        try {
+            String id = UUID.fromString(value).toString();
+            if (id.equalsIgnoreCase(value)) return id;
+        } catch (IllegalArgumentException invalid) {
+            // Misma respuesta que un UUID abreviado.
+        }
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Identificador de intento no válido.");
     }
 
     private String resolveRestaurantId(PostDTO dto) {
