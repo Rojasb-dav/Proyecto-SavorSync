@@ -349,6 +349,18 @@ class SessionMySqlTest {
                 "select count(*) from sesiones_cliente where cliente_id = ? and activa = true",
                 Integer.class, applicantSession.getUser().getId())).isZero();
 
+        String attended = "SELECT estado,respuesta,fecha_gestion,fecha_cierre FROM pqrs WHERE id=?";
+        Map<String, Object> stored = jdbc.queryForMap(attended, request.getBody().getId());
+        assertThat(stored.get("estado")).isEqualTo("resuelta");
+        assertThat((String) stored.get("respuesta")).startsWith("Solicitud aprobada");
+        assertThat(stored.get("fecha_gestion")).isNotNull();
+        assertThat(stored.get("fecha_cierre")).isNotNull();
+        assertThat(http.exchange(
+                "/api/v1/auth/restaurant-admin/requests/" + request.getBody().getId() + "/approve",
+                HttpMethod.POST, new HttpEntity<>(headers(adminSession.getToken())), Map.class)
+                .getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(jdbc.queryForMap(attended, request.getBody().getId())).isEqualTo(stored);
+
         assertEmployeeCanCompleteVerification("moderador");
     }
 

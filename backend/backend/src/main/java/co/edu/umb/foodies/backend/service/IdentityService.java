@@ -69,13 +69,15 @@ public class IdentityService {
 
         user.setRole(User.Role.restaurant_admin);
         users.save(user);
-        sessions.revokeActiveByUserId(user.getId());
 
         LocalDateTime now = LocalDateTime.now();
         request.setEstado(Pqrs.PqrsStatus.resuelta);
         request.setRespuesta("Solicitud aprobada. Vuelve a iniciar sesión desde la aplicación web.");
         request.setFechaGestion(now);
         request.setFechaCierre(now);
+        pqrs.save(request);
+        // Va al final: la revocación guarda lo pendiente y desconecta las entidades.
+        sessions.revokeActiveByUserId(user.getId());
         return UserResponse.fromSelf(user);
     }
 
