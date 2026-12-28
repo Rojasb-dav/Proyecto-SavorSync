@@ -36,6 +36,8 @@ import java.util.UUID;
 public class AuthService {
 
     private static final int BCRYPT_MAX_BYTES = 72;
+    private static final String DEFAULT_RESTAURANT_REQUEST =
+            "Solicitud enviada automáticamente al verificar el correo de una cuenta registrada como administrador de restaurante.";
 
     private final UserRepository userRepository;
     private final EmployeeRepository employeeRepository;
@@ -46,6 +48,7 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtUtil jwtUtil;
     private final EmailVerificationService challenges;
+    private final IdentityService identityService;
 
     @Transactional
     public RegistrationResponse register(RegisterRequest req, HttpServletRequest httpReq) {
@@ -127,6 +130,10 @@ public class AuthService {
                     || !verifyChallengeFor(target, challengeId, code)) return null;
             user.setEmailVerified(true);
             userRepository.saveAndFlush(user);
+            if (user.getRole() == User.Role.foodie
+                    && "restaurant_admin".equals(identities.requestedRole("client", user.getId()))) {
+                identityService.requestRestaurantAdmin(user.getId(), DEFAULT_RESTAURANT_REQUEST);
+            }
             return createClientSession(user, httpReq);
         }
 

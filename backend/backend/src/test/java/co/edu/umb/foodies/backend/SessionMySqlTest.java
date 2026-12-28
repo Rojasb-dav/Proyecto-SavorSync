@@ -365,6 +365,52 @@ class SessionMySqlTest {
     }
 
     @Test
+    void verifyingARestaurantRegistrationFilesOneRequestThatCanBeApproved() {
+        String requests = "SELECT COUNT(*) FROM pqrs WHERE cliente_id=?";
+        RegisteredUser foodie = registerAndVerify("comensal", "foodie");
+        assertThat(count(requests, foodie.userId())).isZero();
+
+        String username = unique("duenio");
+        String email = username + "@example.test";
+        RegistrationResponse challenge =
+                register(email, username, "V32-safe-test-password", "restaurant_admin").getBody();
+        String applicant = users.findByEmail(email).orElseThrow().getId();
+        assertThat(count(requests, applicant)).isZero();
+
+        // El registro desde el móvil también deja la solicitud y conserva el rol foodie.
+        HttpHeaders mobile = new HttpHeaders();
+        mobile.set("X-Platform", "mobile");
+        Map<String, String> proof = Map.of("challengeId", challenge.challengeId(),
+                "code", extractCode(lastMail()).code());
+        ResponseEntity<AuthResponse> verified = http.postForEntity("/api/v1/auth/email/verify",
+                new HttpEntity<>(proof, mobile), AuthResponse.class);
+        assertThat(verified.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(verified.getBody().getUser().getRole()).isEqualTo("foodie");
+        assertThat(http.postForEntity("/api/v1/auth/email/verify", proof, Map.class).getStatusCode())
+                .isEqualTo(HttpStatus.BAD_REQUEST);
+
+        // El botón de Editar perfil reutiliza la solicitud abierta.
+        assertThat(status(HttpMethod.POST, "/api/v1/auth/restaurant-admin/request",
+                verified.getBody().getToken(), Map.of("description", "Otra descripción"))).isEqualTo(202);
+
+        Map<String, Object> request = jdbc.queryForMap(
+                "SELECT id,tipo,asunto,descripcion,estado FROM pqrs WHERE cliente_id=?", applicant);
+        assertThat(request.get("estado")).isEqualTo("recibida");
+        assertThat(request.get("tipo")).isEqualTo("peticion");
+        assertThat(request.get("asunto")).isEqualTo("Solicitud de administración de restaurante");
+        assertThat((String) request.get("descripcion")).startsWith("Solicitud enviada automáticamente");
+
+        String admin = login(createEmployee("admin_sistema", true).getEmail());
+        assertThat(status(HttpMethod.POST, "/api/v1/auth/restaurant-admin/requests/" + request.get("id") + "/approve",
+                admin, null)).isEqualTo(200);
+        assertThat(jdbc.queryForObject("SELECT rol FROM clientes WHERE id=?", String.class, applicant))
+                .isEqualTo("restaurant_admin");
+        assertThat(jdbc.queryForObject("SELECT estado FROM pqrs WHERE cliente_id=?", String.class, applicant))
+                .isEqualTo("resuelta");
+        assertThat(count(requests, foodie.userId())).isZero();
+    }
+
+    @Test
     void emailOnlyResendDoesNotDiscloseTheAccountOrInvalidateItsChallenge() {
         String username = unique("private");
         String email = username + "@example.test";

@@ -53,6 +53,7 @@ class AuthServiceSessionTest {
     @Mock private AccountIdentityRegistry identities;
     @Mock private PasswordEncoder passwordEncoder;
     @Mock private EmailVerificationService challenges;
+    @Mock private IdentityService identityService;
 
     private User user;
     private JwtUtil jwtUtil;
@@ -64,7 +65,7 @@ class AuthServiceSessionTest {
         new SecureRandom().nextBytes(key);
         jwtUtil = new JwtUtil(Base64.getEncoder().encodeToString(key), EXPIRATION_MS);
         service = new AuthService(users, employees, clientSessions, employeeSessions,
-                resetTokens, identities, passwordEncoder, jwtUtil, challenges);
+                resetTokens, identities, passwordEncoder, jwtUtil, challenges, identityService);
         user = User.builder()
                 .id(UUID.randomUUID().toString())
                 .email(EMAIL)
