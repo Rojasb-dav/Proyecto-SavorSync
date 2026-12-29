@@ -117,7 +117,7 @@ class _RestaurantReservationsScreenState
                 Text('Solicitudes de Reserva', style: AppTextStyles.headline),
                 const SizedBox(height: 4),
                 Text(
-                  'Confirma o rechaza reservas enviadas por comensales en tiempo real.',
+                  'Confirma o rechaza reservas enviadas por foodies en tiempo real.',
                   style: AppTextStyles.subtle,
                 ),
                 const SizedBox(height: 16),
@@ -143,8 +143,8 @@ class _RestaurantReservationsScreenState
                           child: Column(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              const Icon(Icons.calendar_today_rounded,
-                                  size: 54, color: AppColors.textSecondary),
+                              Icon(Icons.calendar_today_rounded,
+                                  size: 54, color: context.faint),
                               const SizedBox(height: 12),
                               Text('No hay reservas en esta sección',
                                   style: AppTextStyles.title),
@@ -172,8 +172,8 @@ class _RestaurantReservationsScreenState
                                 mainAxisSpacing: 16,
                                 mainAxisExtent:
                                     (constraints.maxWidth / crossAxisCount < 360
-                                            ? 298.0
-                                            : 260.0) +
+                                            ? 338.0
+                                            : 300.0) +
                                         (MediaQuery.textScalerOf(context)
                                                     .scale(100) -
                                                 100)
@@ -200,7 +200,7 @@ class _RestaurantReservationsScreenState
                                     color: theme.cardColor,
                                     borderRadius: BorderRadius.circular(16),
                                     border:
-                                        Border.all(color: AppColors.divider),
+                                        Border.all(color: context.line),
                                     boxShadow: [
                                       BoxShadow(
                                         color: Colors.black
@@ -218,7 +218,7 @@ class _RestaurantReservationsScreenState
                                         children: [
                                           Expanded(
                                             child: Text(
-                                              '${res.restaurantName} · ${res.clienteNombre}',
+                                              res.restaurantName,
                                               style: AppTextStyles.title
                                                   .copyWith(
                                                       fontSize: 16,
@@ -248,14 +248,21 @@ class _RestaurantReservationsScreenState
                                           ),
                                         ],
                                       ),
-                                      const SizedBox(height: 8),
+                                      const SizedBox(height: 6),
+                                      Text(res.clienteNombre,
+                                          style: theme.textTheme.bodyMedium
+                                              ?.copyWith(
+                                                  fontWeight: FontWeight.w600),
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis),
+                                      const SizedBox(height: 6),
                                       Row(
                                         children: [
                                           const Icon(Icons.people_rounded,
                                               size: 16,
                                               color: AppColors.primary),
                                           const SizedBox(width: 6),
-                                          Text('${res.numPersonas} Personas',
+                                          Text(people(res.numPersonas),
                                               style:
                                                   theme.textTheme.bodyMedium),
                                         ],
@@ -273,8 +280,6 @@ class _RestaurantReservationsScreenState
                                                   res.horaReserva))),
                                         ],
                                       ),
-                                      if (res.admitted)
-                                        const Text('Ingreso registrado'),
                                       if (res.notas.isNotEmpty) ...[
                                         const SizedBox(height: 6),
                                         Text(
@@ -329,11 +334,10 @@ class _RestaurantReservationsScreenState
                                                     child: const Text(
                                                         'Completar reserva')),
                                             ])
-                                      else
-                                        Text(
-                                            res.admitted
-                                                ? 'Ingreso registrado'
-                                                : res.displayStatus,
+                                      else if (res.admitted &&
+                                          res.displayStatus !=
+                                              'Ingreso registrado')
+                                        Text('Ingreso registrado',
                                             style: AppTextStyles.caption
                                                 .copyWith(color: estadoColor)),
                                     ],

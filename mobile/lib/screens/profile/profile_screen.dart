@@ -222,22 +222,15 @@ class _ProfileScreenState extends State<ProfileScreen>
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       margin: const EdgeInsets.only(top: 6),
       decoration: BoxDecoration(
-        color: AppColors.secondary.withValues(alpha: 0.1),
+        color: context.glyph.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(20),
       ),
-      child: const Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.verified_rounded, color: AppColors.primary, size: 14),
-          SizedBox(width: 4),
-          Text(
-            'Foodie Crítico de Bogotá',
-            style: TextStyle(
-                color: AppColors.primary,
-                fontWeight: FontWeight.bold,
-                fontSize: 11),
-          ),
-        ],
+      child: const Text(
+        'Foodie',
+        style: TextStyle(
+            color: AppColors.primary,
+            fontWeight: FontWeight.bold,
+            fontSize: 11),
       ),
     );
   }
@@ -636,8 +629,8 @@ class _ProfileScreenState extends State<ProfileScreen>
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        const Icon(Icons.confirmation_number_outlined,
-                            size: 54, color: AppColors.secondary),
+                        Icon(Icons.confirmation_number_outlined,
+                            size: 54, color: context.glyph),
                         const SizedBox(height: 12),
                         Text('Aún no registras solicitudes de reserva',
                             style:
@@ -716,7 +709,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                             ),
                             const SizedBox(height: 8),
                             Text(
-                                '${bookingLabel(res.fechaReserva, res.horaReserva)} (${res.numPersonas} personas)',
+                                '${bookingLabel(res.fechaReserva, res.horaReserva)} (${people(res.numPersonas)})',
                                 style: AppTextStyles.body.copyWith(
                                     fontWeight: FontWeight.w600,
                                     color: textColor)),

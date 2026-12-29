@@ -87,7 +87,7 @@ class _ModerationScreenState extends State<ModerationScreen>
                     obscureText: true,
                     decoration: const InputDecoration(labelText: 'Contraseña'),
                     validator: (v) =>
-                        v!.length < 6 ? 'Mínimo 6 caracteres' : null,
+                        v!.length < 8 ? 'Mínimo 8 caracteres' : null,
                   ),
                 ],
               ),

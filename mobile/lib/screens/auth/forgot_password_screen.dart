@@ -88,7 +88,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
         password,
       );
       if (!mounted) return;
-      _showMessage('Contraseña actualizada. Inicia sesión con tu nueva contraseña.');
+      _showMessage('Contraseña actualizada. Inicia sesión con tu nueva contraseña.', success: true);
       Navigator.pop(context);
     });
   }
@@ -105,10 +105,12 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     }
   }
 
-  void _showMessage(String message) {
+  void _showMessage(String message, {bool success = false}) {
+    // Un error anterior no debe retrasar el mensaje nuevo.
+    ScaffoldMessenger.of(context).removeCurrentSnackBar();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        backgroundColor: AppColors.error,
+        backgroundColor: success ? AppColors.success : AppColors.error,
         content: Text(message),
       ),
     );

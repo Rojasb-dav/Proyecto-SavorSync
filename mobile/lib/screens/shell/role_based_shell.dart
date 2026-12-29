@@ -189,7 +189,7 @@ class _RoleBasedShellState extends State<RoleBasedShell> {
 
     return Scaffold(
       appBar: AppBar(
-        backgroundColor: Colors.white,
+        backgroundColor: context.card,
         elevation: 1,
         title: Row(
           children: [
@@ -213,7 +213,7 @@ class _RoleBasedShellState extends State<RoleBasedShell> {
               child: Chip(
                 avatar: const Icon(Icons.account_circle_rounded, size: 18, color: AppColors.primary),
                 label: Text(userEmail, style: AppTextStyles.caption.copyWith(fontWeight: FontWeight.bold)),
-                backgroundColor: AppColors.background,
+                backgroundColor: context.inset,
               ),
             ),
           ),
@@ -243,20 +243,20 @@ class _RoleBasedShellState extends State<RoleBasedShell> {
             labelType: NavigationRailLabelType.all,
             minWidth: 90,
             selectedIconTheme: const IconThemeData(color: AppColors.primary, size: 28),
-            unselectedIconTheme: const IconThemeData(color: AppColors.textSecondary, size: 24),
+            unselectedIconTheme: IconThemeData(color: context.faint, size: 24),
             selectedLabelTextStyle: AppTextStyles.caption.copyWith(
               color: AppColors.primary,
               fontWeight: FontWeight.bold,
             ),
             unselectedLabelTextStyle: AppTextStyles.caption.copyWith(
-              color: AppColors.textSecondary,
+              color: context.faint,
             ),
             destinations: railItems,
           ),
-          const VerticalDivider(thickness: 1, width: 1, color: AppColors.divider),
+          VerticalDivider(thickness: 1, width: 1, color: context.line),
           Expanded(
             child: Container(
-              color: const Color(0xFFF8F9FA),
+              color: context.isDark ? Theme.of(context).scaffoldBackgroundColor : const Color(0xFFF8F9FA),
               child: AnimatedSwitcher(
                 duration: const Duration(milliseconds: 200),
                 child: bodyPages[railIndex],

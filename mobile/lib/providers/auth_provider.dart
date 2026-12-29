@@ -39,7 +39,8 @@ class AuthProvider extends ChangeNotifier {
 
   Future<void> bootstrap() async {
     if (_loading) return;
-    _status = AuthStatus.unknown;
+    // Al reintentar sin conexión se mantiene el aviso; volver a "desconocido" lo haría parpadear.
+    if (_status != AuthStatus.unavailable) _status = AuthStatus.unknown;
     _setLoading(true);
     try {
       _user = await _authService.restoreSession();

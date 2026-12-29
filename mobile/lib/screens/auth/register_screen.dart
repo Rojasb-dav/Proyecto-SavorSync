@@ -56,7 +56,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
         ),
         content: Text(
           message,
-          style: AppTextStyles.body.copyWith(fontSize: 14, color: AppColors.textSecondary),
+          style: AppTextStyles.body.copyWith(fontSize: 14, color: context.faint),
         ),
         actions: [
           ElevatedButton(
@@ -145,7 +145,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     prefixIcon: Icon(Icons.manage_accounts_outlined),
                   ),
                   items: const [
-                    DropdownMenuItem(value: 'foodie', child: Text('Comensal')),
+                    DropdownMenuItem(value: 'foodie', child: Text('Foodie')),
                     DropdownMenuItem(
                       value: 'restaurant_admin',
                       child: Text('Administrador de restaurante'),
@@ -236,7 +236,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 const SizedBox(height: 24),
                 TextButton(onPressed:()=>showAcademicTerms(context),child:const Text('Leer términos y política de privacidad')),
                 CheckboxListTile(value:acceptedTerms,onChanged:(v)=>setState(()=>acceptedTerms=v==true),
-                  title:const Text('Acepto los términos y la política de privacidad de la demo')),
+                  title:const Text('Acepto los términos y la política de privacidad de SavorSync')),
                 _animated(
                   delay: 380,
                   child: ElevatedButton(

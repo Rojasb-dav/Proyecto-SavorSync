@@ -3,10 +3,9 @@ import 'dart:js_interop';
 @JS('window.scanSavorTicket')
 external JSPromise<JSString?> _scan();
 
-@JS('window.savorCanScan')
-external JSBoolean? get _supported;
-
-bool get scannerAvailable=>_supported?.toDart??false;
+const scannerAvailable=true;
+/// El código leído, el motivo por el que no hubo lectura, o null si se canceló.
 Future<String?> scanTicket()async{
-  try{return (await _scan().toDart)?.toDart;}catch(_){return null;}
+  try{return (await _scan().toDart)?.toDart;}
+  catch(_){return 'No se pudo usar la cámara. Escribe el código.';}
 }

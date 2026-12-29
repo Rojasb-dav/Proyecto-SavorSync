@@ -295,12 +295,12 @@ class _FeedSkeleton extends StatelessWidget {
       itemBuilder: (_, __) => Padding(
         padding: const EdgeInsets.only(bottom: 16),
         child: Shimmer.fromColors(
-          baseColor: const Color(0xFFEEEEEE),
-          highlightColor: const Color(0xFFF8F8F8),
+          baseColor: context.isDark ? const Color(0xFF1E1E1E) : const Color(0xFFEEEEEE),
+          highlightColor: context.isDark ? const Color(0xFF2C2C2C) : const Color(0xFFF8F8F8),
           child: Container(
             height: 320,
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: context.card,
               borderRadius: BorderRadius.circular(16),
             ),
           ),
@@ -323,8 +323,8 @@ class _EmptyFeedState extends StatelessWidget {
         Center(
           child: Column(
             children: [
-              const Icon(Icons.restaurant_rounded,
-                  size: 64, color: AppColors.secondary),
+              Icon(Icons.restaurant_rounded,
+                  size: 64, color: context.glyph),
               const SizedBox(height: 16),
               Text('Aún no hay publicaciones', style: AppTextStyles.headline),
               const SizedBox(height: 6),

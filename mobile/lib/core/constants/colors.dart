@@ -15,3 +15,28 @@ class AppColors {
   static const Color error = Color(0xFFD92D20);
   static const Color success = Color(0xFF12B76A);
 }
+
+/// Colores que cambian con el tema. En claro devuelven exactamente los de siempre.
+extension ThemeColors on BuildContext {
+  bool get isDark => Theme.of(this).brightness == Brightness.dark;
+
+  /// Fondo de tarjetas, hojas y barras.
+  Color get card => Theme.of(this).cardColor;
+
+  /// Texto principal.
+  Color get ink => isDark ? Colors.white : AppColors.textPrimary;
+
+  /// Texto secundario.
+  Color get faint => isDark ? const Color(0xFFB3B3B3) : AppColors.textSecondary;
+
+  /// Iconos neutros.
+  Color get glyph => isDark ? const Color(0xFFE0E0E0) : AppColors.secondary;
+
+  /// Recuadros dentro de una tarjeta.
+  Color get inset => isDark ? const Color(0xFF2C2C2C) : AppColors.background;
+
+  /// Hueco de una imagen que falta o está por elegir.
+  Color get blank => isDark ? const Color(0xFF2C2C2C) : Colors.grey.shade100;
+
+  Color get line => isDark ? Colors.grey.shade800 : AppColors.divider;
+}

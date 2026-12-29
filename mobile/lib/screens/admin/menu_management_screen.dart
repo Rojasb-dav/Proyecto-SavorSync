@@ -1,4 +1,5 @@
 import '../../core/utils/image_url.dart';
+import '../../core/utils/restaurant_format.dart';
 import '../../core/utils/venue_selection.dart';
 import '../../core/services/live_sync.dart';
 import 'package:flutter/material.dart';
@@ -91,7 +92,7 @@ class _MenuManagementScreenState extends State<MenuManagementScreen> with LiveVi
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                const Icon(Icons.storefront_outlined, size: 64, color: AppColors.textSecondary),
+                Icon(Icons.storefront_outlined, size: 64, color: context.faint),
                 const SizedBox(height: 16),
                 Text('Primero debes registrar tu restaurante', style: AppTextStyles.title),
                 const SizedBox(height: 8),
@@ -139,7 +140,7 @@ class _MenuManagementScreenState extends State<MenuManagementScreen> with LiveVi
                     selected: selected,
                     selectedColor: AppColors.primary,
                     labelStyle: TextStyle(
-                      color: selected ? Colors.white : AppColors.textPrimary,
+                      color: selected ? Colors.white : context.ink,
                       fontWeight: selected ? FontWeight.bold : FontWeight.normal,
                     ),
                     onSelected: (_) => setState(() => _selectedCategory = cat),
@@ -169,9 +170,9 @@ class _MenuManagementScreenState extends State<MenuManagementScreen> with LiveVi
                       final item = items[i];
                       return Container(
                         decoration: BoxDecoration(
-                          color: Colors.white,
+                          color: context.card,
                           borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: AppColors.divider),
+                          border: Border.all(color: context.line),
                         ),
                         child: ListTile(
                           contentPadding: const EdgeInsets.all(12),
@@ -196,7 +197,7 @@ class _MenuManagementScreenState extends State<MenuManagementScreen> with LiveVi
                                 Text(item.description, maxLines: 2, overflow: TextOverflow.ellipsis, style: AppTextStyles.caption),
                               const SizedBox(height: 4),
                               Text(
-                                '\$${item.price.toStringAsFixed(0)}',
+                                priceLabel(item.price),
                                 style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.primary, fontSize: 14),
                               ),
                             ],
@@ -269,15 +270,16 @@ class _MenuManagementScreenState extends State<MenuManagementScreen> with LiveVi
     final path='/restaurants/${item?.restaurantId??_restaurant!.id}/menu';
     final nameCtrl = TextEditingController(text: item?.name ?? '');
     final descCtrl = TextEditingController(text: item?.description ?? '');
-    final priceCtrl = TextEditingController(text: item?.price.toStringAsFixed(2) ?? '');
-    String cat = item?.category ?? 'Platos Fuertes';
+    final priceCtrl = TextEditingController(text: item == null ? '' : item.price.toStringAsFixed(item.price % 1 == 0 ? 0 : 2));
+    final formKey = GlobalKey<FormState>();
+    String? cat = item == null ? 'Platos Fuertes' : item.category.trim().isEmpty ? null : item.category;
     XFile? pickedFile;
     String? existingUrl = item?.imageUrl;
 
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.white,
+      backgroundColor: context.card,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (ctx) => StatefulBuilder(
         builder: (ctx2, setStateModal) => Padding(
@@ -288,7 +290,7 @@ class _MenuManagementScreenState extends State<MenuManagementScreen> with LiveVi
             bottom: MediaQuery.of(ctx2).viewInsets.bottom + 20,
           ),
           child: SingleChildScrollView(
-            child: Column(
+            child: Form(key: formKey, child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -303,9 +305,9 @@ class _MenuManagementScreenState extends State<MenuManagementScreen> with LiveVi
                     height: 100,
                     width: double.infinity,
                     decoration: BoxDecoration(
-                      color: Colors.grey.shade100,
+                      color: context.blank,
                       borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: AppColors.divider),
+                      border: Border.all(color: context.line),
                     ),
                     child: pickedFile != null
                         ? Image.network(pickedFile!.path, fit: BoxFit.cover)
@@ -322,27 +324,30 @@ class _MenuManagementScreenState extends State<MenuManagementScreen> with LiveVi
                   ),
                 ),
                 const SizedBox(height: 12),
-                TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Nombre del plato')),
+                TextFormField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Nombre del plato'),
+                  validator: (v) => (v ?? '').trim().isEmpty ? 'Escribe el nombre del plato.' : null),
                 const SizedBox(height: 12),
                 TextField(controller: descCtrl, maxLines: 2, decoration: const InputDecoration(labelText: 'Descripción')),
                 const SizedBox(height: 12),
-                TextField(controller: priceCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Precio (\$)')),
+                TextFormField(controller: priceCtrl, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Precio (\$)', errorMaxLines: 2),
+                  validator: (v) => (v ?? '').trim().isEmpty ? 'Escribe el precio.' : parsePrice(v!) == null ? 'Escribe solo el valor, por ejemplo 15000.' : null),
                 const SizedBox(height: 12),
-                TextFormField(initialValue:cat,maxLength:50,decoration:const InputDecoration(labelText:'Categoría'),
-                  onChanged:(v)=>cat=v.trim()),
+                DropdownButtonFormField<String>(initialValue:cat,isExpanded:true,decoration:const InputDecoration(labelText:'Categoría'),
+                  items:[
+                    // Un plato antiguo conserva su categoría aunque ya no esté en la lista.
+                    for(final c in {..._categories.skip(1),if(cat!=null)cat!})DropdownMenuItem(value:c,child:Text(c)),
+                  ],
+                  validator:(v)=>v==null?'Elige una categoría.':null,
+                  onChanged:(v)=>cat=v),
                 const SizedBox(height: 20),
                 SizedBox(
                   width: double.infinity,
                   child: ElevatedButton(
                     style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
                     onPressed: () async {
-                    if (nameCtrl.text.trim().isEmpty||cat.isEmpty) {
-                      ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content:Text('Indica nombre y categoría.')));
-                      return;
-                    }
+                    if (!formKey.currentState!.validate()) return;
                       try {
-                      final price=double.tryParse(priceCtrl.text.trim().replaceAll(',','.'));
-                      if(price==null||!price.isFinite||price<0){ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content:Text('Precio inválido')));return;}
+                      final price=parsePrice(priceCtrl.text)!;
                         String? finalUrl = existingUrl;
 
                         if (pickedFile != null) {
@@ -367,7 +372,7 @@ class _MenuManagementScreenState extends State<MenuManagementScreen> with LiveVi
                   ),
                 ),
               ],
-            ),
+            )),
           ),
         ),
       ),

@@ -1,12 +1,16 @@
 import '../../core/utils/venue_selection.dart';
 import 'package:flutter/material.dart';
 import '../../core/utils/business_labels.dart';
+import '../../core/utils/restaurant_format.dart';
 import '../../core/utils/booking_feedback.dart';
 import 'package:provider/provider.dart';
 import '../../providers/auth_provider.dart';
 import '../../core/services/api_service.dart';
 import '../../core/services/live_sync.dart';
 import 'scan_stub.dart' if (dart.library.js_interop) 'scan_web.dart';
+
+/// Formato del código de ingreso que lleva el QR.
+final ticketCode = RegExp(r'^[A-F0-9]{20}$');
 
 class VenuePanel extends StatefulWidget {
   const VenuePanel({super.key, this.initial, this.member = false});
@@ -188,14 +192,13 @@ class _VenueState extends State<VenuePanel> with LiveView<VenuePanel> {
                               onPressed: () async {
                                 final code = await scanTicket();
                                 if (!c.mounted) return;
-                                if (code != null) {
+                                if (code != null && ticketCode.hasMatch(code)) {
                                   value = code;
                                   Navigator.pop(c, true);
                                 } else {
-                                  ScaffoldMessenger.of(c).showSnackBar(
-                                      const SnackBar(
-                                          content: Text(
-                                              'Sin lectura. Escribe el código.')));
+                                  ScaffoldMessenger.of(c).showSnackBar(SnackBar(
+                                      content: Text(code ??
+                                          'Lectura cancelada. Puedes escribir el código.')));
                                 }
                               })
                       ]
@@ -224,7 +227,7 @@ class _VenueState extends State<VenuePanel> with LiveView<VenuePanel> {
           final result =
               (await api.dio.post('$target/admission', data: {'code': value}))
                   .data;
-          notice('Ingreso registrado para ${result["people"]} personas.');
+          notice('Ingreso registrado para ${people(result["people"])}.');
         } catch (e) {
           notice(bookingFeedback(e));
         }
@@ -342,9 +345,9 @@ class _VenueState extends State<VenuePanel> with LiveView<VenuePanel> {
                 for (final s in summary!['slots'])
                   ListTile(
                       title: Text(
-                          '${s["hour"]}:00 · ${s["reserved"]} reservados · ${s["available"] ?? "—"} libres'),
+                          '${s["hour"]}:00 · ${count(s["reserved"], "reservado", "reservados")} · ${count(s["available"], "libre", "libres")}'),
                       subtitle: Text(
-                          'Proyección ${s["projected"] ?? "—"}% · ${s["admitted"]} ingresos (${s["actual"] ?? "—"}%)')),
+                          'Proyección ${s["projected"] ?? "—"}% · ${count(s["admitted"], "ingreso", "ingresos")} (${s["actual"] ?? "—"}%)')),
               ],
               if (team != null) ...[
                 const Divider(),

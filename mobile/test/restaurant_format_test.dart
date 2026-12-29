@@ -18,7 +18,7 @@ void main() {
     expect(offerLabel({'tipo_descuento': 'porcentaje', 'valor_descuento': '12.50'}),
         '12,5 % de descuento');
     expect(offerLabel({'tipo_descuento': 'fijo', 'valor_descuento': 15000}),
-        '15.000 COP de descuento');
+        r'$15.000 de descuento');
     expect(offerLabel({'evento': 1}), 'Evento');
   });
 }

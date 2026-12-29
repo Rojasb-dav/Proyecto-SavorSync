@@ -115,7 +115,7 @@ class _Decisions extends State<RestaurantApprovalsScreen>
                       ? 'Todos'
                       : s == 'borrador'
                           ? 'Devueltos'
-                          : businessLabel(s)),
+                          : venueLabel(s)),
                   onSelected: (_) => setState(() => filter = s)),
             SizedBox(
                 width: 195,
@@ -150,7 +150,7 @@ class _Decisions extends State<RestaurantApprovalsScreen>
                     leading: cover(r['image_url']),
                     title: Text(value(r['nombre'])),
                     subtitle: Text(
-                        '${businessLabel(r["estado"])} · ${value(r["categoria"])} · @${r["username"]}'),
+                        '${venueLabel(r["estado"])} · ${value(r["categoria"])} · @${r["username"]}'),
                     childrenPadding: const EdgeInsets.all(16),
                     expandedCrossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -160,7 +160,7 @@ class _Decisions extends State<RestaurantApprovalsScreen>
                           : r['estado'] == 'suspendido'
                               ? Icons.pause_circle
                               : Icons.pending_outlined),
-                      label: Text(businessLabel(r['estado']))),
+                      label: Text(venueLabel(r['estado']))),
                   Text(
                       'Propietario · ${value(r["full_name"])} (@${r["username"]})'),
                   Text(
@@ -197,7 +197,7 @@ class _Decisions extends State<RestaurantApprovalsScreen>
                     ListTile(
                         leading: const Icon(Icons.history),
                         title: Text(
-                            '${businessLabel(h["decision"])} · @${h["username"]}'),
+                            '${venueLabel(h["decision"])} · @${h["username"]}'),
                         subtitle: Text(
                             '${businessTime(h["epoch"])} · ${h["motivo"]}')),
                   Wrap(spacing: 10, children: [

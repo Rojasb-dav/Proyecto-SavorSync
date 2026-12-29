@@ -15,6 +15,7 @@ import '../../core/constants/colors.dart';
 import '../../core/constants/text_styles.dart';
 import '../../core/services/api_service.dart';
 import '../../models/restaurant_model.dart';
+import '../../widgets/map_credit.dart';
 import '../../providers/auth_provider.dart';
 import '../../services/cloudinary_service.dart';
 import 'analytics_dashboard.dart';
@@ -322,9 +323,9 @@ class _RestaurantAdminDashboardState extends State<RestaurantAdminDashboard> {
                       height: 180,
                       width: double.infinity,
                       decoration: BoxDecoration(
-                        color: Colors.grey.shade100,
+                        color: context.blank,
                         borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: AppColors.divider),
+                        border: Border.all(color: context.line),
                         image: _pickedImage != null
                             ? DecorationImage(image: NetworkImage(_pickedImage!.path), fit: BoxFit.cover)
                             : (_imageUrl != null && _imageUrl!.isNotEmpty
@@ -443,12 +444,13 @@ class _RestaurantAdminDashboardState extends State<RestaurantAdminDashboard> {
                             child: Container(
                               height: 220,
                               width: double.infinity,
-                              decoration: BoxDecoration(border: Border.all(color: AppColors.divider)),
+                              decoration: BoxDecoration(border: Border.all(color: context.line)),
                               child: FlutterMap(
                                 mapController: _mapController,
                                 options: MapOptions(
                                   initialCenter: currentLatLng,
                                   initialZoom: 15.0,
+                                  interactionOptions: fixedNorth,
                                   onTap: (tapPosition, point) {
                                     setState(() {
                                       _latitude = point.latitude;
@@ -471,6 +473,7 @@ class _RestaurantAdminDashboardState extends State<RestaurantAdminDashboard> {
                                       ),
                                     ],
                                   ),
+                                  const MapCredit(),
                                 ],
                               ),
                             ),

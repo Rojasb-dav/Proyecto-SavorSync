@@ -51,7 +51,7 @@ class _LoginScreenState extends State<LoginScreen> {
         ),
         content: Text(
           message,
-          style: AppTextStyles.body.copyWith(fontSize: 14, color: AppColors.textSecondary),
+          style: AppTextStyles.body.copyWith(fontSize: 14, color: context.faint),
         ),
         actions: [
           ElevatedButton(
@@ -181,8 +181,8 @@ class _LoginScreenState extends State<LoginScreen> {
                               onPressed: () => setState(() => _obscure = !_obscure),
                             ),
                           ),
-                          validator: (v) => (v == null || v.length < 6)
-                              ? 'Mínimo 6 caracteres'
+                          validator: (v) => (v == null || v.isEmpty)
+                              ? 'Escribe tu contraseña'
                               : null,
                         ),
                       ),
@@ -302,8 +302,8 @@ class _Header extends StatelessWidget {
                 end: Alignment.bottomCenter,
                 colors: [
                   Colors.transparent,
-                  AppColors.background.withValues(alpha: 0.0),
-                  AppColors.background,
+                  Theme.of(context).scaffoldBackgroundColor.withValues(alpha: 0.0),
+                  Theme.of(context).scaffoldBackgroundColor,
                 ],
                 stops: const [0.0, 0.6, 1.0],
               ),

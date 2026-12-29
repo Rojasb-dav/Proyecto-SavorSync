@@ -10,6 +10,7 @@ import 'package:provider/provider.dart';
 import '../core/constants/colors.dart';
 import '../core/constants/text_styles.dart';
 import '../core/services/api_service.dart';
+import '../core/utils/business_labels.dart';
 import '../models/post_model.dart';
 import '../providers/auth_provider.dart';
 import '../screens/profile/profile_screen.dart';
@@ -94,7 +95,7 @@ class _PostCardState extends State<PostCard> {
           const ListTile(title:Text('Versiones anteriores')),
           if(rows.isEmpty) const ListTile(title:Text('Aún no hay cambios')),
           for(final r in rows) ListTile(title:Text(r['contenido']),subtitle:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-            Text('${r["fecha"]} · ${r["calificacion"] ?? "—"} de 5'),
+            Text('${historyTime(r["fecha"])} · ${r["calificacion"] ?? "—"} de 5'),
             Wrap(children:[for(final f in jsonDecode(r['fotos'])) Image.network(displayImage(f['url'],56),width:56,height:56,errorBuilder:(_,__,___)=>const Icon(Icons.broken_image_outlined))])
           ]))
         ])));
@@ -184,7 +185,7 @@ class _PostCardState extends State<PostCard> {
 
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: context.card,
         borderRadius: BorderRadius.circular(16),
         boxShadow: const [
           BoxShadow(
@@ -203,7 +204,7 @@ class _PostCardState extends State<PostCard> {
               onTap: _navigateToProfile,
               child: CircleAvatar(
                 radius: 22,
-                backgroundColor: AppColors.background,
+                backgroundColor: context.inset,
                 backgroundImage: _post.userAvatarUrl != null
                     ? CachedNetworkImageProvider(displayImage(_post.userAvatarUrl!, 44))
                     : null,
@@ -230,7 +231,7 @@ class _PostCardState extends State<PostCard> {
               itemBuilder: (_) => [
                 if (!isMe) const PopupMenuItem(value:'report',child:Text('Reportar')),
                 if (isMe) ...[
-                  if (_post.status=='borrador'||(_post.status=='publicada' && DateTime.now().isBefore(_post.createdAt.add(const Duration(hours:24)))))
+                  if (_post.editableAt(DateTime.now()))
                     const PopupMenuItem(value:'edit',child:Text('Editar')),
                   if (_post.status=='borrador') const PopupMenuItem(value:'publicada',child:Text('Publicar')),
                   if (_post.status=='publicada' && _post.isPublic) const PopupMenuItem(value:'oculta',child:Text('Ocultar')),
@@ -335,7 +336,7 @@ class _PostCardState extends State<PostCard> {
                       icon: _post.likedByMe
                           ? Icons.favorite_rounded
                           : Icons.favorite_border_rounded,
-                      color: _post.likedByMe ? AppColors.primary : AppColors.secondary,
+                      color: _post.likedByMe ? AppColors.primary : context.glyph,
                       onTap: _toggleLike,
                     ),
                     const SizedBox(width: 14),
@@ -346,7 +347,7 @@ class _PostCardState extends State<PostCard> {
                     const SizedBox(width: 6),
                     Text('${_post.commentsCount}', style: AppTextStyles.caption),
                     const Spacer(),
-                    if (isMe && !_post.isPublic) Text(_post.status=='publicada'?'Oculta':_post.status),
+                    if (isMe && !_post.isPublic) Text(_post.status=='publicada'?'Oculta':businessLabel(_post.status)),
                   ],
                 ),
                 const SizedBox(height: 6),
@@ -354,7 +355,7 @@ class _PostCardState extends State<PostCard> {
                   _buildInstagramLikesText(),
                   style: AppTextStyles.caption.copyWith(
                     fontWeight: FontWeight.bold,
-                    color: AppColors.textPrimary,
+                    color: context.ink,
                   ),
                 ),
                 const SizedBox(height: 6),
@@ -393,12 +394,12 @@ class _PostCardState extends State<PostCard> {
 
 class _IconAction extends StatefulWidget {
   final IconData icon;
-  final Color color;
+  final Color? color;
   final VoidCallback onTap;
   const _IconAction({
     required this.icon,
     required this.onTap,
-    this.color = AppColors.secondary,
+    this.color,
   });
 
   @override
@@ -420,7 +421,7 @@ class _IconActionState extends State<_IconAction> {
       child: AnimatedScale(
         scale: _scale,
         duration: const Duration(milliseconds: 150),
-        child: Icon(widget.icon, color: widget.color, size: 24),
+        child: Icon(widget.icon, color: widget.color ?? context.glyph, size: 24),
       ),
     );
   }

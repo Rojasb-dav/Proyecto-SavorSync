@@ -1,8 +1,8 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 
 import '../../core/utils/image_url.dart';
+import '../../core/utils/restaurant_format.dart';
 import '../../models/menu_item_model.dart';
 
 class DishDetail extends StatelessWidget {
@@ -38,11 +38,7 @@ class DishDetail extends StatelessWidget {
                       ? 'El restaurante no ha agregado una descripción.'
                       : item.description),
                   const SizedBox(height: 12),
-                  Text(
-                      NumberFormat.currency(
-                              locale: 'es_CO', symbol: r'$', decimalDigits: 0)
-                          .format(item.price),
-                      style: text.titleLarge),
+                  Text(priceLabel(item.price), style: text.titleLarge),
                   const SizedBox(height: 8),
                   Align(
                       alignment: Alignment.centerRight,

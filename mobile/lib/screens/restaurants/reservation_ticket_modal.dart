@@ -110,7 +110,7 @@ class _TicketState extends State<ReservationTicketModal>
                   Text(r.displayStatus,
                       style: Theme.of(context).textTheme.titleMedium),
                   Text(bookingLabel(r.fechaReserva, r.horaReserva)),
-                  Text('${r.clienteNombre} · ${r.numPersonas} personas'),
+                  Text('${r.clienteNombre} · ${people(r.numPersonas)}'),
                   if (r.showTicket && r.entryCode != null) ...[
                     EntryQr(code: r.entryCode!),
                     TextButton.icon(
@@ -128,9 +128,11 @@ class _TicketState extends State<ReservationTicketModal>
                         }),
                     const Text(
                         'Ingreso desde 30 minutos antes hasta 30 minutos después. Muestra este código solo en recepción.'),
-                  ] else if (r.admitted)
-                    const Text('Ingreso registrado')
-                  else
+                  ] else if (r.admitted) ...[
+                    // El estado de arriba ya lo dice, salvo en una reserva completada.
+                    if (r.displayStatus != 'Ingreso registrado')
+                      const Text('Ingreso registrado')
+                  ] else
                     Text(r.estado == 'pendiente' && r.canCancel
                         ? 'El QR se habilita al confirmar la reserva.'
                         : 'Esta reserva no habilita el ingreso.'),

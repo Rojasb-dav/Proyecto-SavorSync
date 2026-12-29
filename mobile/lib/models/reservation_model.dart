@@ -1,3 +1,5 @@
+import '../core/utils/business_labels.dart';
+
 class ReservationModel {
   final String id;
   final String restaurantId;
@@ -79,7 +81,7 @@ class ReservationModel {
     final createdAtField = json['createdAt'] ?? json['created_at'];
     DateTime dt = DateTime.now();
     if (createdAtField is String) {
-      dt = DateTime.tryParse(createdAtField) ?? DateTime.now();
+      dt = serverDate(createdAtField) ?? DateTime.now();
     }
 
     return ReservationModel(
@@ -92,7 +94,7 @@ class ReservationModel {
       clienteId: (json['clienteId'] ?? json['cliente_id']) as String? ?? '',
       clienteNombre:
           (json['clienteNombre'] ?? json['cliente_nombre']) as String? ??
-              'Comensal',
+              'Foodie',
       numPersonas:
           ((json['numPersonas'] ?? json['num_personas']) as num?)?.toInt() ?? 2,
       fechaReserva:

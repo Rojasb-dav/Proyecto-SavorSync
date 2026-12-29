@@ -79,7 +79,7 @@ class _EmailVerificationScreenState extends State<EmailVerificationScreen> {
       return;
     }
     if (widget.requestedRole == 'restaurant_admin') {
-      _showMessage('Correo verificado. Tu solicitud de restaurante fue enviada y puedes seguirla en PQRS. Tu cuenta seguirá como comensal hasta que se apruebe.');
+      _showMessage('Correo verificado. Tu solicitud de restaurante fue enviada y puedes seguirla en PQRS. Tu cuenta seguirá como Foodie hasta que se apruebe.');
     }
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute(builder: (_) => const RoleBasedShell()),

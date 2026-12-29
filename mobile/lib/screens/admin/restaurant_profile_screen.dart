@@ -3,7 +3,9 @@ import '../../core/utils/venue_status.dart';
 import '../../core/utils/venue_selection.dart';
 import '../../core/utils/business_labels.dart';
 import 'dart:async';
+import 'hours_dialog.dart';
 import 'offer_dialog.dart';
+import '../../core/utils/restaurant_format.dart';
 import '../../core/services/live_sync.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -102,13 +104,14 @@ class _OperationState extends State<RestaurantProfileScreen> with LiveView<Resta
   }
 
   Future<void> schedule(bool special)async{
-    final target=path;
-    final v=await form(special?'Horario especial':'Horario semanal',{
-      if(special)'date':'Fecha AAAA-MM-DD' else 'day':'Día 0 domingo a 6 sábado',
-      'opens':'Abre HH:mm','closes':'Cierra HH:mm','closed':'Escribe sí si no abre'});
-    if(v==null||!mounted)return;
-    refresh(()=>api.dio.put('$target/hours',data:{...v,'day':int.tryParse(v['day']??''),
-      'closed':['si','sí'].contains(v['closed']?.toLowerCase()),for(final k in ['opens','closes']) k:v[k]?.isNotEmpty==true?'${v[k]}:00':null}));
+    final target='$path/hours';
+    var changed=false;
+    await showDialog<bool>(context:context,barrierDismissible:false,
+      builder:(_)=>HoursDialog(special:special,save:(body) async {
+        await api.dio.put(target,data:body);
+        changed=true;
+      }));
+    if(changed && mounted) await refresh();
   }
 
   @override
@@ -135,7 +138,7 @@ class _OperationState extends State<RestaurantProfileScreen> with LiveView<Resta
           ]),
           ExpansionTile(title:const Text('Horarios y excepciones'),children:[
             Wrap(children:[for(final special in [false,true])TextButton(onPressed:()=>schedule(special),child:Text(special?'Por fecha':'Por día de la semana'))]),
-            for(final h in data!['hours'])ListTile(title:Text(h['dia']),subtitle:Text(h['hora_apertura']==null?'Cerrado':'${h["hora_apertura"]} – ${h["hora_cierre"]}'))
+            for(final label in scheduleLabels(data!['hours']))ListTile(title:Text(label))
           ]),
           ExpansionTile(title:const Text('Galería'),children:[
             TextButton(onPressed:()async{
@@ -162,12 +165,12 @@ class _OperationState extends State<RestaurantProfileScreen> with LiveView<Resta
               }))
           ]),
           ExpansionTile(title:const Text('Calendario · ocupación por horario'),children:[
-            for(final c in data!['calendar'])ListTile(title:Text('${c["dia"]} · ${c["hora"]} · ${c["estado"]}'),
-              subtitle:Text('${c["reservas"]} reservas · ${c["personas"]} personas'))
+            for(final c in data!['calendar'])ListTile(title:Text('${bookingLabel(c["dia"].toString(),c["hora"].toString())} · ${businessLabel(c["estado"])}'),
+              subtitle:Text('${count(c["reservas"],"reserva","reservas")} · ${people(c["personas"])}'))
           ]),
           ExpansionTile(title:const Text('Historial de carta'),children:[
-            for(final m in data!['menu'])ListTile(title:Text('${m["operacion"]} · ${m["nombre"]} · ${m["precio"]} COP'),
-              subtitle:Text('${m["fecha"]} · ${m["categoria"]} · ${m["disponible"]==true||m["disponible"]==1?"disponible":"no disponible"}'))
+            for(final m in data!['menu'])ListTile(title:Text('${menuChange(m["operacion"])} · ${m["nombre"]} · ${priceLabel(m["precio"])}'),
+              subtitle:Text('${historyTime(m["fecha"])} · ${m["categoria"]} · ${m["disponible"]==true||m["disponible"]==1?"disponible":"no disponible"}'))
           ])
         ]))
       ]));

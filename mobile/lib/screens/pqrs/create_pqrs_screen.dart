@@ -103,7 +103,7 @@ class _CreatePqrsScreenState extends State<CreatePqrsScreen> with SingleTickerPr
         bottom: TabBar(
           controller: _tabController,
           labelColor: AppColors.primary,
-          unselectedLabelColor: AppColors.textSecondary,
+          unselectedLabelColor: context.faint,
           indicatorColor: AppColors.primary,
           tabs: const [
             Tab(icon: Icon(Icons.note_add_rounded), text: 'Radicar PQRS'),
@@ -185,7 +185,7 @@ class _CreatePqrsScreenState extends State<CreatePqrsScreen> with SingleTickerPr
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          const Icon(Icons.inbox_outlined, size: 64, color: AppColors.secondary),
+                          Icon(Icons.inbox_outlined, size: 64, color: context.glyph),
                           const SizedBox(height: 16),
                           Text('No tienes radicados registrados', style: AppTextStyles.headline),
                           const SizedBox(height: 6),
@@ -211,7 +211,7 @@ class _CreatePqrsScreenState extends State<CreatePqrsScreen> with SingleTickerPr
                           decoration: BoxDecoration(
                             color: colors.surface,
                             borderRadius: BorderRadius.circular(16),
-                            border: Border.all(color: AppColors.divider),
+                            border: Border.all(color: context.line),
                             boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 4)],
                           ),
                           child: Column(

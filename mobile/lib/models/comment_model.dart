@@ -1,3 +1,5 @@
+import '../core/utils/business_labels.dart';
+
 class CommentModel {
   final String id;
   final String? parentId;
@@ -23,7 +25,7 @@ class CommentModel {
     final createdAtField = json['createdAt'] ?? json['created_at'];
     DateTime dt = DateTime.now();
     if (createdAtField is String) {
-      dt = DateTime.tryParse(createdAtField) ?? DateTime.now();
+      dt = serverDate(createdAtField) ?? DateTime.now();
     }
 
     return CommentModel(

@@ -11,6 +11,7 @@ import '../../core/constants/colors.dart';
 import '../../core/constants/text_styles.dart';
 import '../../core/services/api_service.dart';
 import '../../models/restaurant_model.dart';
+import '../../widgets/map_credit.dart';
 import '../restaurants/restaurant_detail_screen.dart';
 
 class RestaurantMapScreen extends StatefulWidget {
@@ -133,13 +134,13 @@ class _RestaurantMapScreenState extends State<RestaurantMapScreen> {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                       decoration: BoxDecoration(
-                        color: Colors.white,
+                        color: context.card,
                         borderRadius: BorderRadius.circular(8),
                         boxShadow: const [BoxShadow(blurRadius: 4, color: Colors.black26)],
                       ),
                       child: Text(
                         r.name,
-                        style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
+                        style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: context.ink),
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
@@ -180,6 +181,7 @@ class _RestaurantMapScreenState extends State<RestaurantMapScreen> {
                 options: MapOptions(
                   initialCenter: userLatLng,
                   initialZoom: 14.0,
+                  interactionOptions: fixedNorth,
                   onTap: (_, __) {
                     setState(() => _selectedRestaurant = null);
                   },
@@ -203,6 +205,7 @@ class _RestaurantMapScreenState extends State<RestaurantMapScreen> {
                       ],
                     ),
                   MarkerLayer(markers: allMarkers),
+                  const MapCredit(),
                 ],
               ),
 
@@ -219,7 +222,7 @@ class _RestaurantMapScreenState extends State<RestaurantMapScreen> {
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                     decoration: BoxDecoration(
-                      color: Colors.white,
+                      color: context.card,
                       borderRadius: BorderRadius.circular(16),
                       boxShadow: [
                         BoxShadow(
@@ -265,7 +268,7 @@ class _RestaurantMapScreenState extends State<RestaurantMapScreen> {
                 right: 20,
                 bottom: _selectedRestaurant != null ? 180 : 30,
                 child: FloatingActionButton(
-                  backgroundColor: Colors.white,
+                  backgroundColor: context.card,
                   foregroundColor: Colors.blue,
                   elevation: 6,
                   onPressed: _centerOnUser,
@@ -322,7 +325,7 @@ class _RestaurantCardPreview extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: context.card,
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(

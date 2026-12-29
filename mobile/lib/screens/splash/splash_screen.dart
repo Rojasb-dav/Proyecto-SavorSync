@@ -18,15 +18,18 @@ class SplashScreen extends StatefulWidget {
   State<SplashScreen> createState() => _SplashScreenState();
 }
 
-class _SplashScreenState extends State<SplashScreen> {
+class _SplashScreenState extends State<SplashScreen>
+    with WidgetsBindingObserver {
+  static const _retryEvery = Duration(seconds: 5);
   AuthProvider? _auth;
-  Timer? _introTimer;
+  Timer? _introTimer, _retryTimer;
   bool _introComplete = false;
   bool _redirected = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _introTimer = Timer(const Duration(milliseconds: 1400), () {
       _introComplete = true;
       _redirectWhenReady();
@@ -38,15 +41,40 @@ class _SplashScreenState extends State<SplashScreen> {
     super.didChangeDependencies();
     final auth = context.read<AuthProvider>();
     if (_auth == auth) return;
-    _auth?.removeListener(_redirectWhenReady);
-    _auth = auth..addListener(_redirectWhenReady);
+    _auth?.removeListener(_onAuth);
+    _auth = auth..addListener(_onAuth);
+    _onAuth();
   }
 
   @override
   void dispose() {
     _introTimer?.cancel();
-    _auth?.removeListener(_redirectWhenReady);
+    _retryTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    _auth?.removeListener(_onAuth);
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _retry();
+  }
+
+  /// Sin conexión vuelve a intentarlo cinco segundos después de cada fallo.
+  void _onAuth() {
+    _retryTimer?.cancel();
+    final auth = _auth;
+    if (!_redirected &&
+        auth?.status == AuthStatus.unavailable &&
+        !auth!.loading) {
+      _retryTimer = Timer(_retryEvery, _retry);
+    }
+    _redirectWhenReady();
+  }
+
+  void _retry() {
+    // bootstrap ignora la llamada si ya hay un intento en curso.
+    if (mounted && _auth?.status == AuthStatus.unavailable) _auth!.bootstrap();
   }
 
   void _redirectWhenReady() {
@@ -66,6 +94,7 @@ class _SplashScreenState extends State<SplashScreen> {
   void _open(Widget next) {
     if (_redirected) return;
     _redirected = true;
+    _retryTimer?.cancel();
     // Sin sesión, tocar un aviso termina en el inicio de sesión.
     if (next is LoginScreen) PushService.instance.opened.value = false;
     Navigator.of(context).pushReplacement(
@@ -120,13 +149,13 @@ class _SplashScreenState extends State<SplashScreen> {
               if (auth.status == AuthStatus.unavailable) ...[
                 const SizedBox(height: 24),
                 const Text(
-                  'No pudimos comprobar tu sesión. Verifica tu conexión e inténtalo de nuevo.',
+                  'Sin conexión con SavorSync. Seguimos intentándolo; revisa tu internet.',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: Colors.white),
                 ),
                 const SizedBox(height: 12),
                 FilledButton(
-                  onPressed: auth.bootstrap,
+                  onPressed: _retry,
                   child: const Text('Reintentar'),
                 ),
                 TextButton(

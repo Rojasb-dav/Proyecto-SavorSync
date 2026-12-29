@@ -5,8 +5,9 @@ import '../../core/services/live_sync.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_rating_bar/flutter_rating_bar.dart';
-import 'package:intl/intl.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/constants/colors.dart';
 import '../../core/constants/text_styles.dart';
@@ -48,7 +49,15 @@ class _RestaurantDetailScreenState extends State<RestaurantDetailScreen> with Si
   bool _changing = false, _failed = false;
   late TabController _tabController;
 
-  final _currencyFormat = NumberFormat.currency(locale: 'es_CO', symbol: '\$', decimalDigits: 0);
+  Future<void> _call(String phone) async {
+    var opened = false;
+    try {
+      opened = await launchUrl(Uri(scheme: 'tel', path: phone.replaceAll(RegExp(r'[^0-9+*#]'), '')));
+    } catch (_) { /* Sin aplicación de llamadas se copia el número. */ }
+    if (opened) return;
+    await Clipboard.setData(ClipboardData(text: phone));
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('No se pudo abrir el marcador. Número copiado.')));
+  }
 
   void _openDish(MenuItemModel item) {
     if (!widget.asVisitor && context.read<AuthProvider>().user?.role=='foodie') {
@@ -160,6 +169,10 @@ class _RestaurantDetailScreenState extends State<RestaurantDetailScreen> with Si
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
                     value: selectedMotivo,
+                    // El motivo ocupa las líneas que necesite, sin pasar bajo la flecha.
+                    isExpanded: true,
+                    isDense: false,
+                    itemHeight: null,
                     decoration: const InputDecoration(labelText: 'Motivo del reporte *'),
                     items: const [
                       DropdownMenuItem(value: 'Información Inexacta o Incompleta', child: Text('Información Inexacta o Incompleta')),
@@ -177,7 +190,10 @@ class _RestaurantDetailScreenState extends State<RestaurantDetailScreen> with Si
                     controller: descCtrl,
                     maxLines: 3,
                     decoration: const InputDecoration(
-                      labelText: 'Detalles del reporte (Opcional)',
+                      labelText: 'Detalles del reporte',
+                      helperText: 'Opcional',
+                      alignLabelWithHint: true,
+                      hintMaxLines: 3,
                       hintText: 'Describe brevemente lo sucedido para que el equipo de moderación pueda investigarlo...',
                     ),
                   ),
@@ -239,8 +255,16 @@ class _RestaurantDetailScreenState extends State<RestaurantDetailScreen> with Si
             leading: const Center(child: CircleAvatar(backgroundColor: Colors.black87, child: BackButton(color: Colors.white))),
             expandedHeight: 240,
             pinned: true,
-            flexibleSpace: FlexibleSpaceBar(
-              title: Text(r.name,maxLines:1,overflow:TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18)),
+            flexibleSpace: LayoutBuilder(builder: (context, box) {
+              // Desplegada, el nombre usa todo el ancho; recogida, cabe entre los botones.
+              final folded = MediaQuery.paddingOf(context).top + kToolbarHeight;
+              final open = ((box.maxHeight - folded) / (240 - kToolbarHeight)).clamp(0.0, 1.0);
+              return FlexibleSpaceBar(
+              expandedTitleScale: 1.2,
+              titlePadding: EdgeInsets.only(left: 60 - 40 * open, right: (widget.asVisitor ? 16 : 104) * (1 - open) + 20 * open, bottom: 4),
+              title: SizedBox(height: 48, child: Align(alignment: Alignment.centerLeft,
+                child: MediaQuery.withClampedTextScaling(maxScaleFactor: 1.15,
+                  child: Text(r.name,maxLines:2,overflow:TextOverflow.ellipsis, style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: r.name.length > 34 ? 14 + 3 * open : 17, height: 1.15))))),
               background: Stack(
                 fit: StackFit.expand,
                 children: [
@@ -261,7 +285,7 @@ class _RestaurantDetailScreenState extends State<RestaurantDetailScreen> with Si
                   ),
                 ],
               ),
-            ),
+            );}),
             actions: [
               if (!widget.asVisitor) IconButton(
                 icon: Icon(
@@ -322,8 +346,18 @@ class _RestaurantDetailScreenState extends State<RestaurantDetailScreen> with Si
                       Expanded(child: Text(r.address, style: AppTextStyles.subtle.copyWith(color: textColor.withValues(alpha: 0.7)))),
                     ],
                   ),
+                  if (r.phone.trim().isNotEmpty) Semantics(button: true, hint: 'Llamar al restaurante', child: InkWell(
+                    onTap: () => _call(r.phone.trim()),
+                    child: Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: Row(
+                      children: [
+                        const Icon(Icons.phone_rounded, color: AppColors.primary, size: 20),
+                        const SizedBox(width: 8),
+                        Expanded(child: Text(r.phone.trim(), style: AppTextStyles.subtle.copyWith(color: AppColors.primary, fontWeight: FontWeight.w600))),
+                      ],
+                    )),
+                  )),
                 if(_details.isNotEmpty) ExpansionTile(title:const Text('Horarios y galería'),children:[
-                  for(final h in _details['hours'])ListTile(title:Text('${h["dia"]} · ${h["cerrado"]==true||h["cerrado"]==1?"Cerrado":"${h["hora_apertura"]} – ${h["hora_cierre"]}"}')),
+                  for(final label in scheduleLabels(_details['hours']))ListTile(title:Text(label)),
                   Wrap(children:[for(final img in _details['gallery'])Image.network(displayImage(img['url'],120),width:120,height:100,fit:BoxFit.cover,errorBuilder:(_,__,___)=>const Icon(Icons.broken_image_outlined))]),
                   if((_details['hours'] as List).isEmpty&&(_details['gallery'] as List).isEmpty)const Text('Sin horarios ni fotos adicionales')
                 ]),
@@ -354,7 +388,7 @@ class _RestaurantDetailScreenState extends State<RestaurantDetailScreen> with Si
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        const Icon(Icons.restaurant_menu_rounded, size: 54, color: AppColors.secondary),
+                        Icon(Icons.restaurant_menu_rounded, size: 54, color: context.glyph),
                         const SizedBox(height: 12),
                         Text('Todavía no hay platos disponibles', style: AppTextStyles.title.copyWith(color: textColor)),
                       ],
@@ -413,7 +447,7 @@ class _RestaurantDetailScreenState extends State<RestaurantDetailScreen> with Si
                                   ],
                                   const SizedBox(height: 6),
                                   Text(
-                                    _currencyFormat.format(item.price),
+                                    priceLabel(item.price),
                                     style: AppTextStyles.title.copyWith(color: AppColors.primary, fontSize: 15, fontWeight: FontWeight.bold),
                                   ),
                                 ],

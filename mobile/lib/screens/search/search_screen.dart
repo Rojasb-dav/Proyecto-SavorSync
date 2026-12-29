@@ -12,6 +12,8 @@ import 'package:flutter_rating_bar/flutter_rating_bar.dart';
 import '../../core/constants/colors.dart';
 import '../../core/constants/text_styles.dart';
 import '../../core/services/api_service.dart';
+import '../../core/utils/location.dart';
+import '../../core/utils/restaurant_format.dart';
 import '../../models/restaurant_model.dart';
 import '../../widgets/smart_recommendation_modal.dart';
 import '../restaurants/restaurant_detail_screen.dart';
@@ -50,22 +52,36 @@ class _SearchScreenState extends State<SearchScreen> {
   double _distance(RestaurantModel r) => !r.hasLocation || _position == null ? double.infinity :
       Geolocator.distanceBetween(_position!.latitude,_position!.longitude,r.latitude,r.longitude)/1000;
 
+  bool _locating = false;
   Future<void> _nearby(int km) async {
+    if (_locating) return;
     if (km>0) {
-      try {
-        var permission=await Geolocator.checkPermission();
-        if(permission==LocationPermission.denied) permission=await Geolocator.requestPermission();
-        if(permission!=LocationPermission.always && permission!=LocationPermission.whileInUse) throw StateError('permiso');
-        _position=await Geolocator.getCurrentPosition().timeout(const Duration(seconds:10));
-      } catch (_) {
-        if(mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Activa la ubicación y concede el permiso para filtrar por distancia.')));
-        return;
-      }
+      setState(()=>_locating=true);
+      final found=await findLocation();
+      if(!mounted)return;
+      setState(()=>_locating=false);
+      final message=found.issue ?? (found.isLast ? 'La ubicación actual tarda. Usamos la última conocida.' : null);
+      if(message!=null) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(message)));
+      if(found.position==null)return;
+      _position=found.position;
     }
-    if(!mounted)return;
     _radius=km;
     _applyFilters();
   }
+
+  bool get _filtered => _price!=0 || _stars!=0 || _radius!=0 || _selectedCategory!='Todos';
+  void _clearFilters() {
+    _price=_stars=_radius=0;
+    _selectedCategory='Todos';
+    _applyFilters();
+  }
+
+  Widget _filterChip(String label, bool active) => Padding(
+    padding:const EdgeInsets.only(right:6),
+    child:Chip(
+      label:Text(label,style:active?const TextStyle(color:Colors.white,fontWeight:FontWeight.bold):null),
+      backgroundColor:active?AppColors.primary:null,
+    ));
 
   Future<void> _people() async {
     try {
@@ -105,7 +121,7 @@ class _SearchScreenState extends State<SearchScreen> {
         'id':r.id,'name':r.name,'category':r.category,'address':r.address,
         'latitude':r.latitude,'longitude':r.longitude,'hasLocation':r.hasLocation,
         'ratingAverage':r.ratingAverage,'reviewsCount':r.reviewsCount,'priceRange':r.priceRange,
-        'imageUrl':r.imageUrl,'status':r.status
+        'imageUrl':r.imageUrl,'status':r.status,'phone':r.phone
       }]));
     } catch (_) {
       if(!mounted)return;
@@ -189,7 +205,7 @@ class _SearchScreenState extends State<SearchScreen> {
                   _history(q);
                 },
                 decoration: InputDecoration(
-                  hintText: 'Buscar restaurantes o comida...',
+                  hintText: 'Buscar por nombre, cocina o dirección',
                   prefixIcon: const Icon(Icons.search_rounded),
                   suffixIcon: _searchCtrl.text.isNotEmpty
                       ? IconButton(
@@ -204,11 +220,17 @@ class _SearchScreenState extends State<SearchScreen> {
               ),
             ),
             if(_offline) TextButton(onPressed:_loadRestaurants, child:const Text('Sin conexión · Catálogo guardado · Reintentar')),
-            SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[
-              PopupMenuButton<int>(onSelected:(v){_price=v;_applyFilters();},itemBuilder:(_)=>[for(int i=0;i<=4;i++)PopupMenuItem(value:i,child:Text(i==0?'Todos los precios':'Nivel $i'))],child:Chip(label:Text(_price==0?'Precio':'Nivel $_price'))),
-              PopupMenuButton<int>(onSelected:(v){_stars=v;_applyFilters();},itemBuilder:(_)=>[for(int i=0;i<=5;i++)PopupMenuItem(value:i,child:Text('$i estrellas o más'))],child:Chip(label:Text('$_stars+ estrellas'))),
-              PopupMenuButton<int>(onSelected:_nearby,itemBuilder:(_)=>[for(final i in [0,1,5,10,20])PopupMenuItem(value:i,child:Text(i==0?'Sin límite':'$i km'))],child:Chip(label:Text(_radius==0?'Distancia':'$_radius km'))),
-              PopupMenuButton<String>(onSelected:(v){_order=v;_applyFilters();},itemBuilder:(_)=>[for(final s in ['Relevancia','Nombre','Precio','Calificación',if(_position!=null)'Distancia'])PopupMenuItem(value:s,child:Text(s))],child:Chip(label:Text('Orden: $_order'))),
+            if(_locating) const Padding(padding:EdgeInsets.symmetric(horizontal:16,vertical:6),child:Row(children:[
+              SizedBox(width:16,height:16,child:CircularProgressIndicator(strokeWidth:2)),
+              SizedBox(width:10),
+              Expanded(child:Text('Buscando tu ubicación…')),
+            ])),
+            SingleChildScrollView(scrollDirection:Axis.horizontal,padding:const EdgeInsets.symmetric(horizontal:16),child:Row(children:[
+              PopupMenuButton<int>(onSelected:(v){_price=v;_applyFilters();},itemBuilder:(_)=>[for(int i=0;i<=4;i++)PopupMenuItem(value:i,child:Text(i==0?'Todos los precios':'Nivel $i'))],child:_filterChip(_price==0?'Precio':'Nivel $_price',_price!=0)),
+              PopupMenuButton<int>(onSelected:(v){_stars=v;_applyFilters();},itemBuilder:(_)=>[for(int i=0;i<=5;i++)PopupMenuItem(value:i,child:Text(i==0?'Todas las calificaciones':'${count(i,'estrella','estrellas')} o más'))],child:_filterChip(_stars==0?'Estrellas':'$_stars+ estrellas',_stars!=0)),
+              PopupMenuButton<int>(enabled:!_locating,onSelected:_nearby,itemBuilder:(_)=>[for(final i in [0,1,5,10,20])PopupMenuItem(value:i,child:Text(i==0?'Sin límite':'$i km'))],child:_filterChip(_radius==0?'Distancia':'Hasta $_radius km',_radius!=0)),
+              PopupMenuButton<String>(onSelected:(v){_order=v;_applyFilters();},itemBuilder:(_)=>[for(final s in ['Relevancia','Nombre','Precio','Calificación',if(_position!=null)'Distancia'])PopupMenuItem(value:s,child:Text(s))],child:_filterChip('Orden: $_order',false)),
+              if(_filtered) TextButton.icon(onPressed:_clearFilters,icon:const Icon(Icons.filter_alt_off,size:18),label:const Text('Limpiar filtros')),
               for(final s in _recent) InputChip(label:Text(s),onPressed:(){_searchCtrl.text=s;_applyFilters();},onDeleted:()=>_history(s,remove:true)),
             ])),
             SizedBox(
@@ -295,7 +317,9 @@ class _SearchScreenState extends State<SearchScreen> {
                                           const SizedBox(height: 4),
                                           Text(r.address, style: AppTextStyles.caption.copyWith(color: textColor.withValues(alpha: 0.7)), maxLines: 1, overflow: TextOverflow.ellipsis),
                                           const SizedBox(height: 6),
-                                          Row(
+                                          Wrap(
+                                            spacing: 6,
+                                            crossAxisAlignment: WrapCrossAlignment.center,
                                             children: [
                                               RatingBarIndicator(
                                                 rating: r.ratingAverage,
@@ -306,8 +330,9 @@ class _SearchScreenState extends State<SearchScreen> {
                                                 itemCount: 5,
                                                 itemSize: 16.0,
                                               ),
-                                              const SizedBox(width: 6),
                                               Text('${r.ratingAverage.toStringAsFixed(1)} (${r.reviewsCount})', style: AppTextStyles.caption.copyWith(color: textColor)),
+                                              if (_distance(r).isFinite)
+                                                Text(distanceLabel(_distance(r)), style: AppTextStyles.caption.copyWith(color: textColor, fontWeight: FontWeight.bold)),
                                             ],
                                           ),
                                         ],

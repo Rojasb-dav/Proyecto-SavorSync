@@ -80,9 +80,9 @@ class _SmartRecommendationModalState extends State<SmartRecommendationModal> {
     return Container(
       height: MediaQuery.of(context).size.height * 0.85,
       padding: const EdgeInsets.all(24),
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      decoration: BoxDecoration(
+        color: context.card,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -127,7 +127,7 @@ class _SmartRecommendationModalState extends State<SmartRecommendationModal> {
                   selected: isSel,
                   selectedColor: AppColors.primary.withValues(alpha: 0.15),
                   labelStyle: TextStyle(
-                    color: isSel ? AppColors.primary : AppColors.textPrimary,
+                    color: isSel ? AppColors.primary : context.ink,
                     fontWeight: isSel ? FontWeight.bold : FontWeight.normal,
                   ),
                   onSelected: (_) => setState(() => _budget = b),
@@ -149,7 +149,7 @@ class _SmartRecommendationModalState extends State<SmartRecommendationModal> {
                   selected: isSel,
                   selectedColor: AppColors.primary.withValues(alpha: 0.15),
                   labelStyle: TextStyle(
-                    color: isSel ? AppColors.primary : AppColors.textPrimary,
+                    color: isSel ? AppColors.primary : context.ink,
                     fontWeight: isSel ? FontWeight.bold : FontWeight.normal,
                   ),
                   onSelected: (_) => setState(() => _zone = z),
@@ -197,9 +197,9 @@ class _SmartRecommendationModalState extends State<SmartRecommendationModal> {
 
                   return Container(
                     decoration: BoxDecoration(
-                      color: Colors.white,
+                      color: context.card,
                       borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: AppColors.divider),
+                      border: Border.all(color: context.line),
                       boxShadow: [
                         BoxShadow(
                           color: Colors.black.withValues(alpha: 0.03),
@@ -215,7 +215,7 @@ class _SmartRecommendationModalState extends State<SmartRecommendationModal> {
                         child: Container(
                           width: 64,
                           height: 64,
-                          color: Colors.grey.shade200,
+                          color: context.isDark ? context.blank : Colors.grey.shade200,
                           child: rest.imageUrl.isNotEmpty
                               ? Image.network(displayImage(rest.imageUrl, 64), fit: BoxFit.cover)
                               : const Icon(Icons.storefront_rounded, color: AppColors.primary),

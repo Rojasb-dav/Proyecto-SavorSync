@@ -61,9 +61,9 @@ class _PqrsManagementScreenState extends State<PqrsManagementScreen> with LiveVi
             right: 20,
             top: 20,
           ),
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          decoration: BoxDecoration(
+            color: context.card,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -162,7 +162,7 @@ class _PqrsManagementScreenState extends State<PqrsManagementScreen> with LiveVi
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          const Icon(Icons.inbox_rounded, size: 64, color: AppColors.secondary),
+                          Icon(Icons.inbox_rounded, size: 64, color: context.glyph),
                           const SizedBox(height: 16),
                           Text('No hay radicación de PQRS', style: AppTextStyles.headline),
                           const SizedBox(height: 6),
@@ -189,9 +189,9 @@ class _PqrsManagementScreenState extends State<PqrsManagementScreen> with LiveVi
                         return Container(
                           padding: const EdgeInsets.all(20),
                           decoration: BoxDecoration(
-                            color: Colors.white,
+                            color: context.card,
                             borderRadius: BorderRadius.circular(16),
-                            border: Border.all(color: AppColors.divider),
+                            border: Border.all(color: context.line),
                             boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 4)],
                           ),
                           child: Column(
@@ -231,7 +231,7 @@ class _PqrsManagementScreenState extends State<PqrsManagementScreen> with LiveVi
                                 width: double.infinity,
                                 padding: const EdgeInsets.all(12),
                                 decoration: BoxDecoration(
-                                  color: AppColors.background,
+                                  color: context.inset,
                                   borderRadius: BorderRadius.circular(10),
                                 ),
                                 child: Text(data['description'] ?? data['descripcion'] ?? '', style: AppTextStyles.body),

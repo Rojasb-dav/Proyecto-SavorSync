@@ -1,3 +1,5 @@
+import '../core/utils/business_labels.dart';
+
 class PostModel {
   final String id;
   final String userId;
@@ -40,6 +42,12 @@ class PostModel {
     this.likedByMe = false,
     this.savedByMe = false,
   });
+
+  /// Mismo plazo que aplica el servidor: 24 horas exactas desde la publicación.
+  bool editableAt(DateTime now) =>
+      status == 'borrador' ||
+      (status == 'publicada' &&
+          createdAt.add(const Duration(hours: 24)).isAfter(now));
 
   PostModel copyWith({
     int? commentsCount,
@@ -90,7 +98,7 @@ class PostModel {
       commentsCount: ((json['commentsCount'] ?? json['conteo_comentarios']) as num?)?.toInt() ?? 0,
       likedByMe: (json['likedByMe'] ?? json['liked_by_me']) as bool? ?? false,
       savedByMe: (json['savedByMe'] ?? json['saved_by_me']) as bool? ?? false,
-      createdAt: DateTime.tryParse((json['createdAt'] ?? json['created_at']) as String? ?? '') ?? DateTime.now(),
+      createdAt: serverDate(json['createdAt'] ?? json['created_at']) ?? DateTime.now(),
     );
   }
 }

@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/services/api_service.dart';
+import '../../core/utils/restaurant_format.dart';
 import '../../models/restaurant_model.dart';
 import '../../providers/auth_provider.dart';
 import 'report_download.dart'
@@ -293,7 +294,7 @@ class _AnalyticsState extends State<AnalyticsDashboard>
                       leading: const Icon(Icons.event_available),
                       title: Text('${s[0].toUpperCase()}${s.substring(1)}'),
                       subtitle: Text(
-                          '${bookings.where((r) => r["estado"] == s).fold<num>(0, (n, r) => n + r["personas"])} personas · ${bookings.where((r) => r["estado"] == s).fold<num>(0, (n, r) => n + r["ingresos"])} con ingreso'),
+                          '${people(bookings.where((r) => r["estado"] == s).fold<num>(0, (n, r) => n + r["personas"]))} · ${bookings.where((r) => r["estado"] == s).fold<num>(0, (n, r) => n + r["ingresos"])} con ingreso'),
                       trailing: Text(metricValue(bookings
                           .where((r) => r['estado'] == s)
                           .fold<num>(0, (n, r) => n + r['cantidad'])))),
@@ -312,7 +313,7 @@ class _AnalyticsState extends State<AnalyticsDashboard>
                 for (final r in audience)
                   ListTile(
                       title: Text('${r["dimension"]} · ${r["segmento"]}'),
-                      trailing: Text('${r["personas"]} personas')),
+                      trailing: Text(people(r['personas']))),
                 section('Informes PDF programados'),
                 Card(
                     child: Padding(

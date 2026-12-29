@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../core/utils/booking_feedback.dart';
+import '../../core/utils/restaurant_format.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
@@ -95,9 +96,9 @@ class _CreateReservationModalState extends State<CreateReservationModal> {
       padding: EdgeInsets.only(
         bottom: MediaQuery.of(context).viewInsets.bottom,
       ),
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      decoration: BoxDecoration(
+        color: context.card,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
       ),
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
@@ -130,7 +131,7 @@ class _CreateReservationModalState extends State<CreateReservationModal> {
                         ? () => setState(() => _numPersonas--)
                         : null,
                   ),
-                  Text('$_numPersonas personas', style: AppTextStyles.title),
+                  Text(people(_numPersonas), style: AppTextStyles.title),
                   IconButton(
                     icon: const Icon(Icons.add_circle_outline_rounded),
                     onPressed: _numPersonas < 20
