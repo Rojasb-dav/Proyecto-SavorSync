@@ -41,6 +41,6 @@ class ReportFilesTest {
     @Test
     void emptyReportsStillHaveHeaders(){
         var pdf=ReportFiles.moderation("pdf",date,date,List.of());
-        assertThat(new String(pdf,StandardCharsets.ISO_8859_1)).contains("Sin datos suficientes","Justificación");
+        assertThat(new String(pdf,StandardCharsets.ISO_8859_1)).contains("(Sin datos suficientes)","(Estado actual)","(Responsable)","(Fecha Bogotá)","(Justificación)","(interna)");
     }
 }

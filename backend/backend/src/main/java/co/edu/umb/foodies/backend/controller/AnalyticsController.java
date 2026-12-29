@@ -23,17 +23,18 @@ public class AnalyticsController {
     private final BusinessAccess access;
     private final co.edu.umb.foodies.backend.service.DeliveryEvents delivery;
 
+    // created_at se guarda en UTC. Bogotá es UTC-5 todo el año, así que el día local se obtiene restando 5 horas.
     private static final String EVENTS="""
         WITH reviews AS (SELECT p.id,p.created_at,p.calificacion
         """+BusinessAccess.PUBLIC_REVIEWS+"""
         ), activity AS (
         SELECT fecha dia,visitas_perfil visitas,0 likes,0 comentarios,0 resenas,NULL calificacion,0 favoritos,0 reservas
           FROM analiticas_restaurante WHERE restaurante_id=?
-        UNION ALL SELECT DATE(l.created_at),0,1,0,0,NULL,0,0 FROM likes l JOIN reviews p ON p.id=l.publicacion_id
-        UNION ALL SELECT DATE(m.created_at),0,0,1,0,NULL,0,0 FROM comentarios m JOIN reviews p ON p.id=m.publicacion_id WHERE m.estado='activo'
-        UNION ALL SELECT DATE(created_at),0,0,0,1,calificacion,0,0 FROM reviews
-        UNION ALL SELECT DATE(created_at),0,0,0,0,NULL,1,0 FROM cliente_restaurante_favorito WHERE restaurante_id=?
-        UNION ALL SELECT DATE(created_at),0,0,0,0,NULL,0,1 FROM reservas WHERE restaurante_id=? AND estado<>'cancelada'
+        UNION ALL SELECT DATE(l.created_at-INTERVAL 5 HOUR),0,1,0,0,NULL,0,0 FROM likes l JOIN reviews p ON p.id=l.publicacion_id
+        UNION ALL SELECT DATE(m.created_at-INTERVAL 5 HOUR),0,0,1,0,NULL,0,0 FROM comentarios m JOIN reviews p ON p.id=m.publicacion_id WHERE m.estado='activo'
+        UNION ALL SELECT DATE(created_at-INTERVAL 5 HOUR),0,0,0,1,calificacion,0,0 FROM reviews
+        UNION ALL SELECT DATE(created_at-INTERVAL 5 HOUR),0,0,0,0,NULL,1,0 FROM cliente_restaurante_favorito WHERE restaurante_id=?
+        UNION ALL SELECT DATE(created_at-INTERVAL 5 HOUR),0,0,0,0,NULL,0,1 FROM reservas WHERE restaurante_id=? AND estado<>'cancelada'
         )
         """;
     private static final String TOTALS="""
@@ -77,9 +78,9 @@ public class AnalyticsController {
              WHERE p.es_publica=1 AND p.estado='publicada' AND p.deleted_at IS NULL AND c.private_account=0 AND c.is_active AND c.email_verified
             ), events AS (
              SELECT restaurante_id rid,fecha dia,visitas_perfil v,0 i,0 n,NULL score FROM analiticas_restaurante
-             UNION ALL SELECT p.restaurante_id,DATE(l.created_at),0,1,0,NULL FROM likes l JOIN reviews p ON p.id=l.publicacion_id
-             UNION ALL SELECT p.restaurante_id,DATE(m.created_at),0,1,0,NULL FROM comentarios m JOIN reviews p ON p.id=m.publicacion_id WHERE m.estado='activo'
-             UNION ALL SELECT restaurante_id,DATE(created_at),0,0,1,calificacion FROM reviews
+             UNION ALL SELECT p.restaurante_id,DATE(l.created_at-INTERVAL 5 HOUR),0,1,0,NULL FROM likes l JOIN reviews p ON p.id=l.publicacion_id
+             UNION ALL SELECT p.restaurante_id,DATE(m.created_at-INTERVAL 5 HOUR),0,1,0,NULL FROM comentarios m JOIN reviews p ON p.id=m.publicacion_id WHERE m.estado='activo'
+             UNION ALL SELECT restaurante_id,DATE(created_at-INTERVAL 5 HOUR),0,0,1,calificacion FROM reviews
             ), totals AS (
              SELECT t.id,t.owner_id,COALESCE(SUM(v),0) v,COALESCE(SUM(i),0) i,COALESCE(SUM(n),0) n,AVG(score) score
              FROM peers t LEFT JOIN events e ON e.rid=t.id AND e.dia BETWEEN ? AND ? GROUP BY t.id,t.owner_id

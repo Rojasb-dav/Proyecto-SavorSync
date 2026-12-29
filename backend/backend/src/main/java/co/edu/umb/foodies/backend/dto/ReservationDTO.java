@@ -38,7 +38,7 @@ public class ReservationDTO {
                 .restaurantId(r.getRestaurantId())
                 .restaurantName(rest != null ? rest.getName() : "Restaurante Bogotá")
                 .clienteId(r.getClienteId())
-                .clienteNombre(user != null ? user.getFullName() : "Comensal")
+                .clienteNombre(user != null ? user.getFullName() : "Foodie")
                 .numPersonas(r.getNumPersonas())
                 .fechaReserva(r.getFechaReserva())
                 .horaReserva(r.getHoraReserva())

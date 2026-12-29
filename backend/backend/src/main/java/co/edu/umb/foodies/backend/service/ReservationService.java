@@ -130,13 +130,21 @@ public class ReservationService {
                 .type(Notification.NotificationType.reserva)
                 .title("Nueva solicitud de reserva")
                 .body(client.getFullName() + " ha solicitado una mesa para " + saved.getNumPersonas()
-                        + " personas el " + saved.getFechaReserva() + " a las " + saved.getHoraReserva())
+                        + (saved.getNumPersonas() == 1 ? " persona" : " personas") + " el " + when(saved))
                 .read(false)
                 .channel(Notification.Channel.in_app)
                 .createdAt(LocalDateTime.now())
                 .build());
 
         return convertToDTO(saved);
+    }
+
+    /** Fecha y hora de la cita como se leen en la app: 29/12/2026, 1:00 p. m. */
+    static String when(Reservation r) {
+        var time = r.getHoraReserva();
+        int hour = time.getHour() % 12 == 0 ? 12 : time.getHour() % 12;
+        return String.format("%1$td/%1$tm/%1$tY, %2$d:%3$02d %4$s", r.getFechaReserva(), hour, time.getMinute(),
+                time.getHour() < 12 ? "a. m." : "p. m.");
     }
 
     private boolean future(Reservation r) {
@@ -183,8 +191,8 @@ public class ReservationService {
         delivery.queue(DeliveryEvents.Kind.BOOKING,recipient,id);
         notificationRepository.save(Notification.builder().clienteId(recipient)
                 .resource("reservation").resourceId(id).type(Notification.NotificationType.reserva)
-                .title(customer ? "Reserva cancelada por el comensal" : "Estado de reserva actualizado")
-                .body(restaurant.getName()+" · "+r.getFechaReserva()+" "+r.getHoraReserva()+" · "+next)
+                .title(customer ? "Reserva cancelada por el foodie" : "Estado de reserva actualizado")
+                .body(restaurant.getName()+" · "+when(r)+" · "+next)
                 .build());
         return convertToDTO(r);
     }

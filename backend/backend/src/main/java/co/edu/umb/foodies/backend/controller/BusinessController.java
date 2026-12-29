@@ -2,6 +2,7 @@ package co.edu.umb.foodies.backend.controller;
 
 import co.edu.umb.foodies.backend.service.BusinessAccess;
 import co.edu.umb.foodies.backend.service.CloudinaryAssetRegistry;
+import co.edu.umb.foodies.backend.service.ReportFiles;
 import java.math.BigDecimal;
 import java.security.Principal;
 import java.util.*;
@@ -34,8 +35,8 @@ public class BusinessController {
         visible(id);
         db.update("""
             INSERT INTO analiticas_restaurante (id,restaurante_id,fecha,visitas_perfil)
-            VALUES(UUID(),?,CURRENT_DATE,1) ON DUPLICATE KEY UPDATE visitas_perfil=COALESCE(visitas_perfil,0)+1
-            """,id);
+            VALUES(UUID(),?,?,1) ON DUPLICATE KEY UPDATE visitas_perfil=COALESCE(visitas_perfil,0)+1
+            """,id,LocalDate.now(ReportFiles.ZONE));
     }
 
     /** Una apertura por cliente, plato y día de Bogotá. El propietario no cuenta. */
@@ -52,7 +53,7 @@ public class BusinessController {
         db.update("""
             INSERT INTO intereses_plato(cliente_id,plato_id,dia,restaurante_id) VALUES(?,?,?,?)
             ON DUPLICATE KEY UPDATE restaurante_id=intereses_plato.restaurante_id
-            """,user.getName(),item,LocalDate.now(co.edu.umb.foodies.backend.service.ReportFiles.ZONE),id);
+            """,user.getName(),item,LocalDate.now(ReportFiles.ZONE),id);
     }
 
     @GetMapping("/business/{id}/legal")
@@ -98,8 +99,8 @@ public class BusinessController {
             "hours",db.queryForList("""
                SELECT CONCAT('Día ',dia_semana) dia,hora_apertura,hora_cierre,cerrado FROM horarios_restaurante WHERE restaurante_id=?
                UNION ALL SELECT CAST(fecha AS CHAR),hora_apertura,hora_cierre,cerrado FROM horarios_especiales
-               WHERE restaurante_id=? AND fecha>=CURRENT_DATE ORDER BY dia
-               """,id,id),
+               WHERE restaurante_id=? AND fecha>=? ORDER BY dia
+               """,id,id,LocalDate.now(ReportFiles.ZONE)),
             "replies",db.queryForList("SELECT publicacion_id,respuesta FROM respuestas_resena WHERE publicacion_id IN (SELECT p.id "+BusinessAccess.PUBLIC_REVIEWS+")",id));
     }
 

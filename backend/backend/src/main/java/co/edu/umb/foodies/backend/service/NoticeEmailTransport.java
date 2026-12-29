@@ -31,7 +31,7 @@ public class NoticeEmailTransport implements NoticeOutbox.Transport {
         String sql=switch(java.util.Objects.toString(item.resource(),"")){
             case "pqrs" -> "SELECT id a,estado b,'' c FROM pqrs WHERE id=?"+(item.staff()?"":" AND cliente_id=?");
             case "reservation" -> """
-                SELECT t.nombre a,r.estado b,CONCAT(DATE_FORMAT(r.fecha_reserva,'%d/%m/%Y'),' ',TIME_FORMAT(r.hora_reserva,'%H:%i')) c
+                SELECT t.nombre a,r.estado b,CONCAT(DATE_FORMAT(r.fecha_reserva,'%d/%m/%Y, '),TIME_FORMAT(r.hora_reserva,'%l:%i '),IF(HOUR(r.hora_reserva)<12,'a. m.','p. m.')) c
                 FROM reservas r JOIN restaurantes t ON t.id=r.restaurante_id WHERE r.id=? AND ? IN (r.cliente_id,t.owner_id)
                 """;
             default -> null;

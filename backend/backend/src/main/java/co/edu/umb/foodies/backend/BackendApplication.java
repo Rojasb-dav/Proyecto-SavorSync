@@ -7,6 +7,11 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 @SpringBootApplication(exclude = org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration.class)
 public class BackendApplication {
 
+    // Las fechas sin zona se guardan en UTC, sin depender de la zona del equipo donde corre.
+    static {
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"));
+    }
+
     public static void main(String[] args) {
         if (!java.util.List.of(args).contains("--savorsync-bootstrap-admin")) {
             SpringApplication.run(BackendApplication.class, args);

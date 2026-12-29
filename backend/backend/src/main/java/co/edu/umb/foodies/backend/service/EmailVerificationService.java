@@ -83,8 +83,7 @@ public class EmailVerificationService {
                         ? "Código de verificación SavorSync"
                         : "Código para recuperar tu contraseña en SavorSync",
                 "Tu código de " + kind + " es: " + code
-                        + "\nIdentificador de desafío: " + challenge.getId()
-                        + "\nVence en 15 minutos. Si no solicitaste esto, ignora este correo."
+                        + "\nVence en " + CODE_TTL_MINUTES + " minutos. Si no solicitaste esto, ignora este correo."
         ));
         return new IssuedChallenge(challenge.getId(), CODE_TTL_MINUTES * 60_000L);
     }

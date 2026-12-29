@@ -154,8 +154,9 @@ public class RestaurantController {
         if(status==Restaurant.RestaurantStatus.activo)
             delivery.queue(co.edu.umb.foodies.backend.service.DeliveryEvents.Kind.APPROVAL,restaurant.getOwnerId(),id);
         if(status!=restaurant.getStatus() && status==Restaurant.RestaurantStatus.activo)
-            db.update("INSERT INTO notificaciones_cliente(id,cliente_id,tipo,titulo,canal,recurso,recurso_id) VALUES(UUID(),?,'moderacion',?,'in_app','approval',?)",restaurant.getOwnerId(),
-                action.equals("aprobacion")?"Establecimiento aprobado":"Establecimiento reactivado",id);
+            db.update("INSERT INTO notificaciones_cliente(id,cliente_id,tipo,titulo,mensaje,canal,recurso,recurso_id) VALUES(UUID(),?,'moderacion',?,?,'in_app','approval',?)",restaurant.getOwnerId(),
+                action.equals("aprobacion")?"Establecimiento aprobado":"Establecimiento reactivado",
+                restaurant.getName()+(action.equals("aprobacion")?" ya está publicado y puede recibir reservas.":" volvió a estar publicado y puede recibir reservas."),id);
         else db.update("""
             INSERT INTO notificaciones_cliente(id,cliente_id,tipo,titulo,mensaje,canal,recurso,recurso_id)
             VALUES(UUID(),?,'moderacion',?,?,'in_app','restaurant',?)

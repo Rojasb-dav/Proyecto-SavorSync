@@ -72,6 +72,15 @@ import static org.mockito.Mockito.*;
         matches = "jdbc:mysql://127\\.0\\.0\\.1:[0-9]+/foodies_db(?:_v(?:32|34)_[a-z0-9_]+)?(?:\\?.*)?")
 class SessionMySqlTest {
 
+    static {
+        // Como en main(): la clase principal fija UTC antes de abrir la primera conexión.
+        try {
+            Class.forName(BackendApplication.class.getName());
+        } catch (ClassNotFoundException impossible) {
+            throw new ExceptionInInitializerError(impossible);
+        }
+    }
+
     private static final String JWT_SECRET = UUID.randomUUID().toString() + UUID.randomUUID();
 
     @Autowired private TestRestTemplate http;
@@ -1075,7 +1084,7 @@ class SessionMySqlTest {
         var notice = http.exchange("/api/v1/notifications", HttpMethod.GET,
                 new HttpEntity<>(headers(first.token())), String.class);
         assertThat(notice.getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(notice.getBody()).contains("Nueva solicitud de reserva");
+        assertThat(notice.getBody()).contains("Nueva solicitud de reserva", " 2 personas el ", ", 12:00 p. m.");
         jdbc.update("INSERT INTO analiticas_restaurante (restaurante_id, fecha) VALUES (?,CURRENT_DATE)", id);
         jdbc.update("INSERT INTO horarios_restaurante (restaurante_id,dia_semana) VALUES (?,0)", id);
         jdbc.update("INSERT INTO promociones_restaurante (restaurante_id,titulo,valor_descuento,fecha_inicio,fecha_fin) VALUES (?,'Fixture',1,CURRENT_DATE,CURRENT_DATE)", id);
@@ -1351,7 +1360,7 @@ class SessionMySqlTest {
         assertThat(http.getForObject(path+"/menu",String.class)).isEqualTo("[]");
         assertThat(status(HttpMethod.DELETE,path+"/menu/"+item,a.token(),null)).isEqualTo(204);
         assertThat(count("SELECT COUNT(*) FROM historial_menu WHERE plato_id=?",item)).isEqualTo(3);
-        var today=java.time.LocalDate.now();
+        var today=java.time.LocalDate.now(BOGOTA); // El panel cuenta por día de Bogotá.
         var offer=Map.of("title","Dos por uno","kind","porcentaje","value",50,"start",today.minusDays(1).toString(),"end",today.plusDays(2).toString());
         assertThat(status(HttpMethod.POST,base+"/offers",other.token(),offer)).isEqualTo(403);
         assertThat(status(HttpMethod.POST,base+"/offers",a.token(),offer)).isEqualTo(201);
@@ -1370,9 +1379,9 @@ class SessionMySqlTest {
         assertThat(status(HttpMethod.PUT,base+"/reviews/"+post.getId(),a.token(),Map.of("text","Muchas gracias"))).isEqualTo(200);
         assertThat(count("SELECT COUNT(*) FROM historial_respuesta WHERE publicacion_id=? AND respuesta='Gracias'",post.getId())).isOne();
         assertThat(status(HttpMethod.POST,path+"/visit",food.token(),null)).isEqualTo(204);
-        jdbc.update("INSERT INTO analiticas_restaurante(id,restaurante_id,fecha,visitas_perfil) VALUES(UUID(),?,CURRENT_DATE-INTERVAL 1 DAY,5)",id);
+        jdbc.update("INSERT INTO analiticas_restaurante(id,restaurante_id,fecha,visitas_perfil) VALUES(UUID(),?,?,5)",id,today.minusDays(1));
         for(String state:List.of("pendiente","confirmada","cancelada","completada"))
-            jdbc.update("INSERT INTO reservas(id,restaurante_id,cliente_id,num_personas,fecha_reserva,hora_reserva,estado) VALUES(UUID(),?,?,2,CURRENT_DATE,'12:30',?)",id,food.userId(),state);
+            jdbc.update("INSERT INTO reservas(id,restaurante_id,cliente_id,num_personas,fecha_reserva,hora_reserva,estado) VALUES(UUID(),?,?,2,?,'12:30',?)",id,food.userId(),today,state);
         assertThat(status(HttpMethod.GET,base,a.token(),null)).isEqualTo(200);
         String range="?from="+today+"&to="+today;
         assertThat(status(HttpMethod.GET,base+"/analytics"+range,other.token(),null)).isEqualTo(403);
@@ -1456,7 +1465,7 @@ class SessionMySqlTest {
     @Test
     void statisticalGroupsRequireSeparateOwnersAndCurrentConsent(){
         var owner=restaurantOwner("benchA");
-        var day=java.time.LocalDate.now();
+        var day=java.time.LocalDate.now(BOGOTA);
         String id=UUID.randomUUID().toString(),category="test"+id.substring(0,8);
         String insert="INSERT INTO restaurantes(id,owner_id,nombre,direccion,ciudad,categoria,estado) VALUES(?,?,'Local','Calle','Demo',?,'activo')";
         jdbc.update(insert,id,owner.userId(),category);
@@ -1735,6 +1744,92 @@ class SessionMySqlTest {
         assertThat(count("SELECT COUNT(*) FROM entregas_aviso e JOIN notificaciones_cliente n ON n.id=e.aviso_cliente WHERE n.cliente_id=? AND e.canal='push'",user.userId())).isZero();
     }
 
+    private static final java.time.ZoneId BOGOTA=java.time.ZoneId.of("America/Bogota");
+
+    @Test
+    void analyticsCountEachEventOnItsBogotaDay() throws Exception {
+        // El resultado no depende de la zona de la JVM ni de la del servidor MySQL.
+        assertThat(java.util.TimeZone.getDefault().getID()).isEqualTo("UTC");
+        assertThat(jdbc.queryForObject("SELECT @@session.time_zone",String.class)).isEqualTo("+00:00");
+
+        var owner=restaurantOwner("nightOwn");
+        var first=registerAndVerify("nightOne","foodie");
+        var second=registerAndVerify("nightTwo","foodie");
+        String id=venue(owner,"activo");
+        String category=jdbc.queryForObject("SELECT categoria FROM restaurantes WHERE id=?",String.class,id);
+        var night=java.time.LocalDate.now(BOGOTA).minusDays(3);
+        var next=night.plusDays(1);
+        String late=next+" 02:00:00", early=next+" 05:30:00"; // UTC: 9:00 p. m. y 12:30 a. m. en Bogotá.
+        var fans=List.of(first,second);
+        var times=List.of(late,early);
+        for(int i=0;i<2;i++){
+            String fan=fans.get(i).userId(), at=times.get(i);
+            String post=postService.createPost(PostDTO.builder().content("Cena").rating(4.0).restaurantId(id).build(),fan).getId();
+            jdbc.update("INSERT INTO likes(cliente_id,publicacion_id,created_at) VALUES(?,?,?)",fan,post,at);
+            jdbc.update("INSERT INTO comentarios(id,publicacion_id,cliente_id,contenido,estado,created_at) VALUES(UUID(),?,?,'Rico','activo',?)",post,fan,at);
+            jdbc.update("UPDATE publicaciones SET created_at=? WHERE id=?",at,post);
+            jdbc.update("INSERT INTO cliente_restaurante_favorito(cliente_id,restaurante_id,created_at) VALUES(?,?,?)",fan,id,at);
+            // La cita es hora local y no se convierte: la segunda sigue siendo del día siguiente a las 23:30.
+            jdbc.update("INSERT INTO reservas(id,restaurante_id,cliente_id,num_personas,fecha_reserva,hora_reserva,estado,created_at) VALUES(UUID(),?,?,2,?,'23:30','pendiente',?)",id,fan,night.plusDays(i),at);
+        }
+        // Tres propietarios distintos con la misma actividad nocturna forman la comparación del grupo.
+        for(int i=0;i<3;i++){
+            String rid=venue(restaurantOwner("nightPeer"+i),"activo");
+            jdbc.update("UPDATE restaurantes SET categoria=? WHERE id=?",category,rid);
+            String post=postService.createPost(PostDTO.builder().content("Vecino").rating(3.0).restaurantId(rid).build(),first.userId()).getId();
+            jdbc.update("UPDATE publicaciones SET created_at=? WHERE id=?",late,post);
+            jdbc.update("INSERT INTO likes(cliente_id,publicacion_id,created_at) VALUES(?,?,?)",second.userId(),post,late);
+            jdbc.update("INSERT INTO comentarios(id,publicacion_id,cliente_id,contenido,estado,created_at) VALUES(UUID(),?,?,'Rico','activo',?)",post,second.userId(),late);
+        }
+        String base="/api/v1/business/"+id;
+        for(var day:List.of(night,next)){
+            var data=read(base+"/analytics?from="+day+"&to="+day,owner.token());
+            for(String key:List.of("likes","comentarios","resenas","favoritos","reservas"))
+                assertThat(((Map)data.get("current")).get(key).toString()).as("%s del %s",key,day).isEqualTo("1");
+            assertThat((List<?>)data.get("trend")).singleElement()
+                .satisfies(row->assertThat(((Map)row).get("dia").toString()).startsWith(day.toString()));
+            assertThat((List<?>)data.get("bookings")).singleElement()
+                .satisfies(row->assertThat(((Map)row).get("dia").toString()).startsWith(day.toString()));
+            boolean same=day.equals(night);
+            var peers=(Map)data.get("peers");
+            assertThat(((Number)peers.get("resenas")).doubleValue()).isEqualTo(same?1:0);
+            assertThat(((Number)peers.get("interacciones")).doubleValue()).isEqualTo(same?2:0);
+        }
+        assertThat(((Map)read(base+"/analytics?from="+night.minusDays(1)+"&to="+night.minusDays(1),owner.token()).get("current")).get("likes").toString()).isEqualTo("0");
+
+        // PDF, Excel e informe programado muestran la misma fila de ese día.
+        String shown=java.time.format.DateTimeFormatter.ofPattern("dd/MM/uuuu").format(night);
+        String url=base+"/export?from="+night.minusDays(6)+"&to="+night+"&format=";
+        assertThat(rowsOf(download(url+"pdf",owner.token()),shown)).isEqualTo(4);
+        try(var zip=new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(download(url+"xlsx",owner.token())))){
+            java.util.zip.ZipEntry entry;
+            int sheets=0;
+            while((entry=zip.getNextEntry())!=null){
+                String xml=new String(zip.readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);
+                if(entry.getName().startsWith("xl/worksheets")&&xml.contains("<t>"+shown+"</t>"))sheets++;
+            }
+            assertThat(sheets).isEqualTo(4);
+        }
+        assertThat(status(HttpMethod.PUT,base+"/schedule?frequency=semanal",owner.token(),null)).isEqualTo(200);
+        jdbc.update("UPDATE informes_programados SET siguiente=? WHERE restaurante_id=?",next,id);
+        analytics.generate(next);
+        assertThat(rowsOf(download(url+"pdf&archive=true",owner.token()),shown)).isEqualTo(4);
+
+        assertThat(status(HttpMethod.POST,"/api/v1/restaurants/"+id+"/visit",first.token(),null)).isEqualTo(204);
+        assertThat(count("SELECT COUNT(*) FROM analiticas_restaurante WHERE restaurante_id=? AND fecha=?",id,java.time.LocalDate.now(BOGOTA))).isOne();
+    }
+
+    /** Filas de tabla del PDF que empiezan por esa fecha: visitas, citas, interacciones y calificaciones. */
+    private static int rowsOf(byte[] pdf,String day){
+        return new String(pdf,java.nio.charset.StandardCharsets.ISO_8859_1).split(java.util.regex.Pattern.quote("Td ("+day+") Tj"),-1).length-1;
+    }
+
+    private byte[] download(String route,String token){
+        var response=http.exchange(route,HttpMethod.GET,new HttpEntity<>(headers(token)),byte[].class);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        return response.getBody();
+    }
+
     private Map<String,Object> legalBody(String owner){
         return Map.of("businessName","Sabores de Prueba SAS","taxId","900.123.456-7","documentUrl",recordAsset(owner,"legal"));
     }
@@ -1918,7 +2013,7 @@ class SessionMySqlTest {
         assertThat(http.exchange("/api/v1/staff/venues",HttpMethod.GET,new HttpEntity<>(headers(staff)),String.class).getBody())
             .contains("900123456-7",body.get("documentUrl").toString());
         assertThat(status(HttpMethod.PUT,approval,staff,Map.of("status","activo"))).isEqualTo(200);
-        assertThat(count("SELECT COUNT(*) FROM notificaciones_cliente WHERE cliente_id=? AND recurso='approval' AND tipo='moderacion' AND titulo='Establecimiento aprobado'",owner.userId())).isOne();
+        assertThat(count("SELECT COUNT(*) FROM notificaciones_cliente WHERE cliente_id=? AND recurso='approval' AND tipo='moderacion' AND titulo='Establecimiento aprobado' AND mensaje=CONCAT((SELECT nombre FROM restaurantes WHERE id=recurso_id),' ya está publicado y puede recibir reservas.')",owner.userId())).isOne();
         assertThat(count("SELECT COUNT(*) FROM notificaciones_cliente WHERE cliente_id=? AND tipo='promocion'",owner.userId())).isZero();
         for(String open:List.of("/api/v1/restaurants","/api/v1/restaurants/"+id,"/api/v1/restaurants/"+id+"/details"))
             assertThat(http.getForObject(open,String.class)).doesNotContain("900123456-7","Sabores de Prueba",body.get("documentUrl").toString());
@@ -2049,13 +2144,16 @@ class SessionMySqlTest {
         return messages.get(messages.size() - 1);
     }
 
-    private static VerificationCode extractCode(SimpleMailMessage message) {
+    private VerificationCode extractCode(SimpleMailMessage message) {
         String body = message.getText();
         Matcher code = Pattern.compile("es: ([0-9]{6})").matcher(body);
-        Matcher challenge = Pattern.compile("Identificador de desafío: ([0-9a-fA-F-]{36})").matcher(body);
         assertThat(code.find()).as("six-digit OTP is included only in the mocked email").isTrue();
-        assertThat(challenge.find()).as("challenge identifier is included in the mocked email").isTrue();
-        return new VerificationCode(challenge.group(1), code.group(1));
+        assertThat(body).contains("Vence en 15 minutos", "Si no solicitaste esto").doesNotContain("desafío");
+        // El identificador ya no viaja en el correo: se busca el reto cuyo código coincide.
+        String challenge = jdbc.queryForList("select id,code from tokens_recuperacion where email=?", message.getTo()[0]).stream()
+                .filter(row -> passwordEncoder.matches(code.group(1), row.get("code").toString()))
+                .map(row -> row.get("id").toString()).findFirst().orElseThrow();
+        return new VerificationCode(challenge, code.group(1));
     }
 
     private ResponseEntity<UserResponse> currentUser(String token) {

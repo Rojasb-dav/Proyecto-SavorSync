@@ -59,6 +59,7 @@ class EmailVerificationServiceTest {
         SecurityEmailEvent event = (SecurityEmailEvent) eventCaptor.getValue();
         Matcher code = Pattern.compile("(?<![0-9])[0-9]{6}(?![0-9])").matcher(event.text());
         assertThat(code.find()).isTrue();
+        assertThat(event.text()).contains("Vence en 15 minutos", "Si no solicitaste").doesNotContain(challenge.getId(), "desafío");
         assertThat(challenge.getCode()).isEqualTo("bcrypt-hash");
         assertThat(challenge.getEmail()).isEqualTo("user@example.test");
         assertThat(challenge.getIdentityId()).isEqualTo("client-id");

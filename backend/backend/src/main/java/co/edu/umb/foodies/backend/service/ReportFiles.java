@@ -187,6 +187,15 @@ public final class ReportFiles {
         String s=plain(raw).replace("\\","\\\\").replace("(","\\(").replace(")","\\)");
         page.append(color+" rg BT /F1 "+size+" Tf "+x+" "+y+" Td ("+s+") Tj ET\n");
     }
+    private static List<String> wrap(String text,int chars){
+        var lines=new ArrayList<String>();
+        for(String word:text.split(" ")){
+            int last=lines.size()-1;
+            if(last>=0 && lines.get(last).length()+1+word.length()<=chars)lines.set(last,lines.get(last)+" "+word);
+            else lines.add(word);
+        }
+        return lines;
+    }
     private static final String INK="0.14 0.12 0.11", ORANGE="0.72 0.23 0.04", WHITE="1 1 1";
     private static byte[] pdf(String title,String period,Map<String,Table> sheets){
         List<StringBuilder> pages=new ArrayList<>();
@@ -196,15 +205,19 @@ public final class ReportFiles {
             var t=section.getValue();
             int cols=t.get(0).size(), width=774/cols;
             int chars=(width-10)/5;
+            // Un título que no cabe pasa a otra línea entre palabras; nunca se corta.
+            var heads=t.get(0).stream().map(v->wrap(plain(v),chars)).toList();
+            int tall=heads.stream().mapToInt(List::size).max().orElse(1);
             boolean first=true;
             double high=t.stream().skip(1).mapToDouble(row->row.get(1) instanceof Number n?n.doubleValue():0).max().orElse(0);
             for(int i=1;i<Math.max(2,t.size());i++){
                 var row=t.size()==1?List.of("Sin datos suficientes"):t.get(i);
                 int count=1;
-                for(Object v:row)count=Math.max(count,(plain(v).length()+chars-1)/chars);
+                boolean empty=t.size()==1; // El aviso ocupa toda la fila, no una columna.
+                if(!empty)for(Object v:row)count=Math.max(count,(plain(v).length()+chars-1)/chars);
                 for(int a=0;a<count;a++){
                     if(y<48 || first){
-                        if(y<128){
+                        if(y<128+10*(tall-1)){
                             page=new StringBuilder();
                             pages.add(page);
                             page.append(ORANGE+" rg 0 527 842 68 re f\n");
@@ -214,14 +227,17 @@ public final class ReportFiles {
                         }
                         line(page,34,y,14,ORANGE,section.getKey());
                         y-=24;
-                        page.append(INK+" rg 34 "+(y-5)+" 774 18 re f\n");
-                        for(int c=0;c<cols;c++)line(page,39+c*width,y,8,WHITE,t.get(0).get(c));
-                        y-=20;first=false;
+                        int drop=10*(tall-1);
+                        page.append(INK+" rg 34 "+(y-5-drop)+" 774 "+(18+drop)+" re f\n");
+                        for(int c=0;c<cols;c++)for(int h=0;h<heads.get(c).size();h++)
+                            line(page,39+c*width,y-10*h,8,WHITE,heads.get(c).get(h));
+                        y-=20+drop;first=false;
                     }
                     if(i%2==1)page.append("1 .95 .91 rg 34 "+(y-4)+" 774 16 re f\n");
                     if(high>0&&a==0&&row.size()>1&&row.get(1) instanceof Number n)
                         page.append("1 .77 .53 rg "+(34+width)+" "+(y-3)+" "+(int)((width-6)*n.doubleValue()/high)+" 14 re f\n");
-                    for(int c=0;c<row.size();c++){
+                    if(empty)line(page,39,y,8,INK,row.get(0));
+                    else for(int c=0;c<row.size();c++){
                         String s=plain(row.get(c));
                         if(a*chars<s.length())line(page,39+c*width,y,8,INK,s.substring(a*chars,Math.min(s.length(),(a+1)*chars)));
                     }

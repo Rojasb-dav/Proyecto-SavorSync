@@ -119,7 +119,7 @@ class MysqlPartialSchemaV33Test {
             assertThat(http.postForEntity("/api/v1/auth/moderators",
                     new org.springframework.http.HttpEntity<>(moderator, headers), String.class)
                     .getStatusCode().value()).isEqualTo(201);
-            var moderatorSession = verifyRecordedCode(http, context.getBean(SimulatedEmail.class).last);
+            var moderatorSession = verifyRecordedCode(http, context);
             var modHeaders = new org.springframework.http.HttpHeaders();
             modHeaders.setBearerAuth(moderatorSession.getToken());
 
@@ -127,7 +127,7 @@ class MysqlPartialSchemaV33Test {
                     "password", "fixture-foodie-password", "fullName", "Synthetic Foodie", "acceptedTerms","DEMO-2026-01","role", "foodie");
             assertThat(http.postForEntity("/api/v1/auth/register", foodie, String.class)
                     .getStatusCode().value()).isEqualTo(202);
-            var foodieSession = verifyRecordedCode(http, context.getBean(SimulatedEmail.class).last);
+            var foodieSession = verifyRecordedCode(http, context);
             assertThat(foodieSession.getUser().getRole()).isEqualTo("foodie");
             var foodieHeaders = new org.springframework.http.HttpHeaders();
             foodieHeaders.setBearerAuth(foodieSession.getToken());
@@ -154,14 +154,15 @@ class MysqlPartialSchemaV33Test {
 
     private static co.edu.umb.foodies.backend.dto.response.AuthResponse verifyRecordedCode(
             org.springframework.boot.resttestclient.TestRestTemplate http,
-            co.edu.umb.foodies.backend.service.SecurityEmailEvent message) {
+            org.springframework.context.ApplicationContext context) {
+        var message = context.getBean(SimulatedEmail.class).last;
         var otp = java.util.regex.Pattern.compile("es: ([0-9]{6})").matcher(message.text());
-        var challenge = java.util.regex.Pattern.compile("Identificador de desafío: ([a-f0-9-]{36})")
-                .matcher(message.text());
+        // El identificador ya no viaja en el correo: la app lo recibe en la respuesta de la API.
+        String challenge = context.getBean(org.springframework.jdbc.core.JdbcTemplate.class).queryForObject(
+                "SELECT id FROM tokens_recuperacion WHERE email=? AND consumed_at IS NULL", String.class, message.recipient());
         assertThat(otp.find()).isTrue();
-        assertThat(challenge.find()).isTrue();
         var response = http.postForEntity("/api/v1/auth/email/verify",
-                java.util.Map.of("challengeId", challenge.group(1), "code", otp.group(1)),
+                java.util.Map.of("challengeId", challenge, "code", otp.group(1)),
                 co.edu.umb.foodies.backend.dto.response.AuthResponse.class);
         assertThat(response.getStatusCode().value()).isEqualTo(200);
         return response.getBody();
