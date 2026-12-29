@@ -73,8 +73,9 @@ class _DeliveryPreferencesState extends State<DeliveryPreferences> {
                       'Los códigos de seguridad siempre se envían por separado. El correo empieza activo para reservas, PQRS, respuestas a reseñas, moderación y equipo en cuentas nuevas. Aquí puedes cambiarlo.')),
               if ((snapshot.data!['channels'] as List).contains('push'))
                 _PhoneNotices(
-                    onActive: () => setState(
-                        () => settings = NotificationService.settings())),
+                    onActive: () => setState(() {
+                          settings = NotificationService.settings();
+                        })),
               for (final type
                   in (snapshot.data!['types'] as List).cast<String>())
                 ExpansionTile(title: Text(businessLabel(type)), children: [
@@ -136,6 +137,10 @@ class _PhoneNotices extends StatelessWidget {
           PushState.denied => (
               Icons.notifications_off_outlined,
               'Este teléfono tiene bloqueadas las notificaciones de SavorSync. Actívalas en Ajustes > Aplicaciones > SavorSync > Notificaciones y vuelve a comprobar.'
+            ),
+          PushState.startFailed => (
+              Icons.error_outline,
+              'No se pudieron iniciar los avisos en este teléfono.'
             ),
           PushState.unsupported => (
               Icons.phone_android_outlined,

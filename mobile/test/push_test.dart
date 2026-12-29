@@ -20,13 +20,17 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 class _Firebase implements PushGateway {
   bool configured = true, allowed = true, launched = false;
-  int asked = 0, deleted = 0;
+  int asked = 0, deleted = 0, starts = 0;
   String current = 'token-1';
   final renewals = StreamController<void>.broadcast();
   final taps = StreamController<void>.broadcast();
 
   @override
+  String? errorCode(Object error) => 'channel-error';
+
+  @override
   Future<void> start() async {
+    starts++;
     if (!configured) throw StateError('Falta google-services.json');
   }
 
@@ -164,12 +168,36 @@ void main() {
     final auth = session();
     expect(await auth.login('ana@example.test', 'clave'), isTrue);
     await _settle();
-    await push.watch();
+    expect(push.state.value, PushState.startFailed);
     await auth.logout();
     expect(auth.status, AuthStatus.unauthenticated);
-    expect(push.state.value, PushState.unsupported);
     expect(firebase.asked, 0);
     expect(server.devices, isEmpty);
+  });
+
+  test('si Firebase falla lo registra sin el mensaje y el siguiente intento lo inicia', () async {
+    final logs = <String?>[];
+    final original = debugPrint;
+    debugPrint = (message, {wrapWidth}) => logs.add(message);
+    addTearDown(() => debugPrint = original);
+    firebase.configured = false;
+    await push.watch();
+    await session().login('ana@example.test', 'clave');
+    await _settle();
+    expect(push.state.value, PushState.startFailed);
+    expect(logs.first, 'Push: Firebase no inició. StateError, código channel-error');
+    expect(logs.join(), isNot(contains('google-services')));
+
+    firebase.configured = true;
+    final before = firebase.starts;
+    await push.activate();
+    await push.activate();
+    expect(firebase.starts, before + 1);
+    expect(push.state.value, PushState.active);
+    // Los avisos tocados se escuchan una sola vez, también tras el reintento.
+    firebase.taps.add(null);
+    await _settle();
+    expect(push.opened.value, isTrue);
   });
 
   test('con el permiso negado la app sigue y no registra el teléfono', () async {
@@ -321,6 +349,42 @@ void main() {
       expect(find.byType(LoginScreen), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
     });
+
+    for (final android in [true, false]) {
+      testWidgets(android
+          ? 'si Firebase falla en Android, Comprobar vuelve a intentarlo'
+          : 'solo la web y otros equipos dicen que no reciben avisos', (tester) async {
+        final mock = InterceptorsWrapper(onRequest: (request, handler) => handler.resolve(
+                Response(requestOptions: request, statusCode: 200, data: {
+              'types': ['like'], 'channels': ['in_app', 'push'], 'preferences': [],
+            })));
+        ApiService().dio.interceptors.add(mock);
+        addTearDown(() => ApiService().dio.interceptors.remove(mock));
+        if (android) {
+          await storage.saveToken('sesion-ana');
+          firebase.configured = false;
+          await push.watch();
+        } else {
+          PushService.instance = PushService();
+        }
+        await tester.pumpWidget(const MaterialApp(home: DeliveryPreferences()));
+        await tester.pumpAndSettle();
+        const failed = 'No se pudieron iniciar los avisos en este teléfono.';
+        expect(find.text(failed), android ? findsOneWidget : findsNothing);
+        expect(find.textContaining('Este equipo no los recibe'),
+            android ? findsNothing : findsOneWidget);
+        expect(find.text('Comprobar'), android ? findsOneWidget : findsNothing);
+        if (!android) return;
+        firebase.configured = true;
+        await tester.runAsync(() async {
+          await tester.tap(find.text('Comprobar'));
+          await _settle();
+        });
+        await tester.pumpAndSettle();
+        expect(find.text(failed), findsNothing);
+        expect(push.state.value, PushState.active);
+      });
+    }
 
     testWidgets('las preferencias muestran el permiso real del teléfono', (tester) async {
       final mock = InterceptorsWrapper(onRequest: (request, handler) => handler.resolve(

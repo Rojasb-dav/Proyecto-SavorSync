@@ -9,11 +9,15 @@ import '../utils/token_storage.dart';
 import 'api_service.dart';
 import 'push_native.dart' if (dart.library.js_interop) 'push_web.dart';
 
-enum PushState { unsupported, off, denied, active, failed }
+/// [unsupported]: web y equipos que no son Android. [startFailed]: Firebase no arrancó.
+enum PushState { unsupported, off, denied, active, failed, startFailed }
 
 /// Lo único que la app necesita de Firebase. Las pruebas usan una versión simulada.
 abstract interface class PushGateway {
   Future<void> start();
+
+  /// Código del error de Firebase, si lo tiene. Nunca su mensaje.
+  String? errorCode(Object error);
   Future<bool> askPermission();
   Future<String?> token();
   Future<void> deleteToken();
@@ -58,17 +62,24 @@ class PushService {
   Future<bool> _ready() => _started ??= () async {
         try {
           await _gateway!.start();
+          unawaited(_listen(_gateway));
           return true;
-        } catch (_) {
-          state.value = PushState.unsupported;
+        } catch (error) {
+          debugPrint('Push: Firebase no inició. ${error.runtimeType}, '
+              'código ${_gateway!.errorCode(error) ?? 'sin código'}');
+          // El fallo no se guarda: el siguiente intento vuelve a iniciar Firebase.
+          _started = null;
+          state.value = PushState.startFailed;
           return false;
         }
       }();
 
   /// Escucha los avisos tocados. Se llama una vez al abrir la app.
   Future<void> watch() async {
-    final gateway = _gateway;
-    if (gateway == null || !await _ready()) return;
+    if (_gateway != null) await _ready();
+  }
+
+  Future<void> _listen(PushGateway gateway) async {
     try {
       gateway.opened.listen((_) => opened.value = true);
       if (await gateway.openedApp()) opened.value = true;
@@ -188,7 +199,7 @@ class PushService {
   void _stop() {
     _epoch++;
     _registered = null;
-    if (state.value != PushState.unsupported) state.value = PushState.off;
+    state.value = PushState.off;
   }
 
   Future<String> _installation() async {

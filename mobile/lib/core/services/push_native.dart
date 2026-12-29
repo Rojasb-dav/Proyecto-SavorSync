@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/services.dart';
 
 import 'push_service.dart';
 
@@ -13,6 +14,13 @@ class _FirebaseGateway implements PushGateway {
   // Sin google-services.json esta llamada falla y la app sigue sin push.
   @override
   Future<void> start() async => Firebase.initializeApp();
+
+  @override
+  String? errorCode(Object error) => switch (error) {
+        FirebaseException(:final code) => code,
+        PlatformException(:final code) => code,
+        _ => null,
+      };
 
   @override
   Future<bool> askPermission() async {
