@@ -5,6 +5,7 @@ import co.edu.umb.foodies.backend.model.Pqrs;
 import co.edu.umb.foodies.backend.repository.NotificationRepository;
 import co.edu.umb.foodies.backend.repository.PqrsRepository;
 import co.edu.umb.foodies.backend.service.IdentityService;
+import co.edu.umb.foodies.backend.service.RestaurantRecoveryService;
 import org.springframework.transaction.annotation.Transactional;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
@@ -66,6 +67,9 @@ public class PqrsController {
         if (IdentityService.isRestaurantRequest(pqrs.getAsunto().trim())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Usa la solicitud de restaurante desde tu perfil");
         }
+        if (RestaurantRecoveryService.isRecoveryRequest(pqrs.getAsunto())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Usa «¿Olvidaste tu contraseña?» para esta solicitud");
+        }
         var created = Pqrs.builder()
                 .clienteId(request.getUserPrincipal().getName())
                 .tipo(pqrs.getTipo())
@@ -87,6 +91,9 @@ public class PqrsController {
     public ResponseEntity<Pqrs> updatePqrsStatus(@PathVariable String id, @RequestBody Pqrs body,
                                                  HttpServletRequest request) {
         return pqrsRepository.findByIdForUpdate(id).map(p -> {
+            if (RestaurantRecoveryService.SUBJECT.equals(p.getAsunto())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Usa Aprobar recuperación o Rechazar");
+            }
             if (IdentityService.isRestaurantRequest(p.getAsunto()) && !request.isUserInRole("ADMIN_SISTEMA")) {
                 throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Esta solicitud requiere administración del sistema");
             }

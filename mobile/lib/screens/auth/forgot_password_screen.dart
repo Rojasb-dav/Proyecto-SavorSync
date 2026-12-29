@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../../core/constants/colors.dart';
 import '../../core/constants/text_styles.dart';
 import '../../core/services/auth_service.dart';
+import 'auth_body.dart';
 
 class ForgotPasswordScreen extends StatefulWidget {
   const ForgotPasswordScreen({super.key});
@@ -16,12 +17,16 @@ class ForgotPasswordScreen extends StatefulWidget {
 }
 
 class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
+  /// Más oscuro que AppColors.success: el texto blanco necesita ese contraste.
+  static const _successBackground = Color(0xFF087443);
+
   final _emailController = TextEditingController();
   final _codeController = TextEditingController();
   final _passwordController = TextEditingController();
   final AuthService _authService = AuthService();
   bool _loading = false;
   bool _sent = false;
+  bool _hasCode = false;
   bool _obscurePassword = true;
   int _resendWaitSeconds = 0;
   Timer? _timer;
@@ -50,16 +55,23 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     });
   }
 
-  Future<void> _sendResetCode() async {
+  bool _validEmail() {
     final email = _emailController.text.trim();
-    if (email.isEmpty || !email.contains('@') || email.length > 191) {
-      _showMessage('Ingresa un correo válido');
-      return;
-    }
+    if (email.contains('@') && email.length <= 191) return true;
+    _showMessage('Ingresa un correo válido');
+    return false;
+  }
+
+  Future<void> _sendResetCode() async {
+    if (!_validEmail()) return;
+    final email = _emailController.text.trim();
     await _run(() async {
       await _authService.forgotPassword(email);
       if (!mounted) return;
-      setState(() => _sent = true);
+      setState(() {
+        _sent = true;
+        _hasCode = false;
+      });
       _startResendTimer();
     });
   }
@@ -70,6 +82,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   }
 
   Future<void> _resetPassword() async {
+    if (!_validEmail()) return;
     final code = _codeController.text;
     final password = _passwordController.text;
     if (!RegExp(r'^[0-9]{6}$').hasMatch(code)) {
@@ -110,8 +123,9 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     ScaffoldMessenger.of(context).removeCurrentSnackBar();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        backgroundColor: success ? AppColors.success : AppColors.error,
-        content: Text(message),
+        backgroundColor: success ? _successBackground : AppColors.error,
+        content: Text(message,
+            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
       ),
     );
   }
@@ -120,14 +134,13 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Recuperar contraseña')),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
+      body: AuthBody(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 520),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (!_sent) ...[
+              if (!_sent && !_hasCode) ...[
                 Text('¿Olvidaste tu contraseña?', style: AppTextStyles.headline),
                 const SizedBox(height: 12),
                 Text(
@@ -135,14 +148,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                   style: AppTextStyles.subtle,
                 ),
                 const SizedBox(height: 32),
-                TextField(
-                  controller: _emailController,
-                  keyboardType: TextInputType.emailAddress,
-                  decoration: const InputDecoration(
-                    hintText: 'Correo electrónico',
-                    prefixIcon: Icon(Icons.alternate_email_rounded),
-                  ),
-                ),
+                _emailField(),
                 const SizedBox(height: 24),
                 ElevatedButton(
                   onPressed: _loading ? null : _sendResetCode,
@@ -155,19 +161,29 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                         )
                       : const Text('Enviar código de recuperación'),
                 ),
+                TextButton(
+                  onPressed: _loading ? null : () => setState(() => _hasCode = true),
+                  child: const Text('Ya tengo un código'),
+                ),
               ] else ...[
                 const Icon(Icons.mark_email_read_rounded,
                     size: 64, color: AppColors.primary),
                 const SizedBox(height: 16),
-                Text('Revisa tu correo',
+                Text(_hasCode ? 'Escribe tu código' : 'Revisa tu correo',
                     textAlign: TextAlign.center, style: AppTextStyles.headline),
                 const SizedBox(height: 12),
                 Text(
-                  'Si el correo corresponde a una cuenta, recibirá un código de seis dígitos. El código caduca en 15 minutos.',
+                  _hasCode
+                      ? 'Usa el código de seis dígitos que llegó a tu correo. Caduca 15 minutos después de enviarse.'
+                      : 'Si el correo corresponde a una cuenta, te enviaremos un código. Las cuentas de restaurante requieren antes la aprobación de moderación. El código caduca 15 minutos después de enviarse.',
                   textAlign: TextAlign.center,
                   style: AppTextStyles.subtle,
                 ),
                 const SizedBox(height: 28),
+                if (_hasCode) ...[
+                  _emailField(),
+                  const SizedBox(height: 16),
+                ],
                 TextField(
                   controller: _codeController,
                   keyboardType: TextInputType.number,
@@ -227,4 +243,12 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       ),
     );
   }
+  Widget _emailField() => TextField(
+        controller: _emailController,
+        keyboardType: TextInputType.emailAddress,
+        decoration: const InputDecoration(
+          hintText: 'Correo electrónico',
+          prefixIcon: Icon(Icons.alternate_email_rounded),
+        ),
+      );
 }

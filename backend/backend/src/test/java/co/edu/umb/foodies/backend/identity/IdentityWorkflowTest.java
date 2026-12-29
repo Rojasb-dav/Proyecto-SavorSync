@@ -9,6 +9,7 @@ import co.edu.umb.foodies.backend.repository.PqrsRepository;
 import co.edu.umb.foodies.backend.repository.UserRepository;
 import co.edu.umb.foodies.backend.service.AccountIdentityRegistry;
 import co.edu.umb.foodies.backend.service.IdentityService;
+import co.edu.umb.foodies.backend.service.RestaurantRecoveryService;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.server.ResponseStatusException;
@@ -109,6 +110,27 @@ class IdentityWorkflowTest {
                 () -> controller.updatePqrsStatus("request-id",
                         Pqrs.builder().estado(Pqrs.PqrsStatus.resuelta).build(),
                         new MockHttpServletRequest()));
+    }
+
+    @Test
+    void passwordRecoveryCasesCannotBeCreatedOrMovedByHand() {
+        for (String subject : new String[]{RestaurantRecoveryService.SUBJECT, " recuperacion de CONTRASENA de restaurante "})
+            assertTrue(RestaurantRecoveryService.isRecoveryRequest(subject));
+        assertFalse(RestaurantRecoveryService.isRecoveryRequest("Recuperación de contraseña"));
+        assertFalse(RestaurantRecoveryService.isRecoveryRequest(null));
+
+        PqrsRepository pqrs = mock(PqrsRepository.class);
+        Pqrs recovery = restaurantRequest("user-id");
+        recovery.setAsunto(RestaurantRecoveryService.SUBJECT);
+        when(pqrs.findByIdForUpdate("request-id")).thenReturn(Optional.of(recovery));
+        PqrsController controller = new PqrsController(pqrs, mock(NotificationRepository.class));
+        MockHttpServletRequest admin = new MockHttpServletRequest();
+        admin.addUserRole("ADMIN_SISTEMA");
+        assertThrows(ResponseStatusException.class, () -> controller.updatePqrsStatus("request-id",
+                Pqrs.builder().estado(Pqrs.PqrsStatus.en_gestion).build(), admin));
+        assertThrows(ResponseStatusException.class, () -> controller.createPqrs(recovery, admin));
+        verify(pqrs, never()).save(any());
+        verify(pqrs, never()).saveAndFlush(any());
     }
 
     private static Pqrs restaurantRequest(String userId) {

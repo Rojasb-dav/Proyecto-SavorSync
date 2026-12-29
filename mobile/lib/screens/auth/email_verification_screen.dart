@@ -9,6 +9,7 @@ import '../../core/constants/text_styles.dart';
 import '../../core/services/auth_service.dart';
 import '../../providers/auth_provider.dart';
 import '../shell/role_based_shell.dart';
+import 'auth_body.dart';
 import 'login_screen.dart';
 
 class EmailVerificationScreen extends StatefulWidget {
@@ -113,76 +114,74 @@ class _EmailVerificationScreenState extends State<EmailVerificationScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Verificar correo')),
       body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 440),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Icon(Icons.mark_email_unread_outlined,
-                      size: 64, color: AppColors.primary),
-                  const SizedBox(height: 16),
-                  Text('Confirma tu correo', style: AppTextStyles.headline,
-                      textAlign: TextAlign.center),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Ingresa el código de seis dígitos para ${widget.email}. Si no lo recibiste, puedes pedir otro. Caduca en 15 minutos.',
-                    style: AppTextStyles.subtle,
-                    textAlign: TextAlign.center,
+        child: AuthBody(
+          centered: true,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Icon(Icons.mark_email_unread_outlined,
+                    size: 64, color: AppColors.primary),
+                const SizedBox(height: 16),
+                Text('Confirma tu correo', style: AppTextStyles.headline,
+                    textAlign: TextAlign.center),
+                const SizedBox(height: 8),
+                Text(
+                  'Ingresa el código de seis dígitos para ${widget.email}. Si no lo recibiste, puedes pedir otro. Caduca en 15 minutos.',
+                  style: AppTextStyles.subtle,
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 28),
+                TextField(
+                  controller: _codeController,
+                  keyboardType: TextInputType.number,
+                  textInputAction: TextInputAction.done,
+                  autofillHints: const [AutofillHints.oneTimeCode],
+                  inputFormatters: [
+                    FilteringTextInputFormatter.digitsOnly,
+                    LengthLimitingTextInputFormatter(6),
+                  ],
+                  decoration: const InputDecoration(
+                    labelText: 'Código de verificación',
+                    prefixIcon: Icon(Icons.password_rounded),
                   ),
-                  const SizedBox(height: 28),
-                  TextField(
-                    controller: _codeController,
-                    keyboardType: TextInputType.number,
-                    textInputAction: TextInputAction.done,
-                    autofillHints: const [AutofillHints.oneTimeCode],
-                    inputFormatters: [
-                      FilteringTextInputFormatter.digitsOnly,
-                      LengthLimitingTextInputFormatter(6),
-                    ],
-                    decoration: const InputDecoration(
-                      labelText: 'Código de verificación',
-                      prefixIcon: Icon(Icons.password_rounded),
-                    ),
-                    onSubmitted: (_) => _verify(),
-                  ),
-                  const SizedBox(height: 20),
-                  ElevatedButton(
-                    onPressed: auth.loading ? null : _verify,
-                    child: auth.loading
-                        ? const SizedBox(
-                            height: 20,
-                            width: 20,
-                            child: CircularProgressIndicator(
-                                strokeWidth: 2, color: Colors.white),
-                          )
-                        : const Text('Verificar y continuar'),
-                  ),
-                  const SizedBox(height: 8),
-                  TextButton(
-                    onPressed: auth.loading || _resendWaitSeconds > 0 ? null : _resend,
-                    child: Text(_resendWaitSeconds > 0
-                        ? 'Reenviar en $_resendWaitSeconds s'
-                        : 'Reenviar código'),
-                  ),
-                  TextButton(
-                    onPressed: auth.loading
-                        ? null
-                        : () async {
-                            final navigator = Navigator.of(context);
-                            await auth.abandonPendingVerification();
-                            if (!mounted) return;
-                            navigator.pushAndRemoveUntil(
-                              MaterialPageRoute(builder: (_) => const LoginScreen()),
-                              (_) => false,
-                            );
-                          },
-                    child: const Text('Volver al inicio de sesión'),
-                  ),
-                ],
-              ),
+                  onSubmitted: (_) => _verify(),
+                ),
+                const SizedBox(height: 20),
+                ElevatedButton(
+                  onPressed: auth.loading ? null : _verify,
+                  child: auth.loading
+                      ? const SizedBox(
+                          height: 20,
+                          width: 20,
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2, color: Colors.white),
+                        )
+                      : const Text('Verificar y continuar'),
+                ),
+                const SizedBox(height: 8),
+                TextButton(
+                  onPressed: auth.loading || _resendWaitSeconds > 0 ? null : _resend,
+                  child: Text(_resendWaitSeconds > 0
+                      ? 'Reenviar en $_resendWaitSeconds s'
+                      : 'Reenviar código'),
+                ),
+                TextButton(
+                  onPressed: auth.loading
+                      ? null
+                      : () async {
+                          final navigator = Navigator.of(context);
+                          await auth.abandonPendingVerification();
+                          if (!mounted) return;
+                          navigator.pushAndRemoveUntil(
+                            MaterialPageRoute(builder: (_) => const LoginScreen()),
+                            (_) => false,
+                          );
+                        },
+                  child: const Text('Volver al inicio de sesión'),
+                ),
+              ],
             ),
           ),
         ),

@@ -12,6 +12,7 @@ import co.edu.umb.foodies.backend.model.Pqrs;
 import co.edu.umb.foodies.backend.security.jwt.JwtUtil;
 import co.edu.umb.foodies.backend.service.AuthService;
 import co.edu.umb.foodies.backend.service.IdentityService;
+import co.edu.umb.foodies.backend.service.RestaurantRecoveryService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -34,6 +35,7 @@ public class AuthController {
 
     private final AuthService authService;
     private final IdentityService identityService;
+    private final RestaurantRecoveryService restaurantRecovery;
 
     @PostMapping("/register")
     public ResponseEntity<RegistrationResponse> register(@Valid @RequestBody RegisterRequest request,
@@ -90,6 +92,20 @@ public class AuthController {
                 .body(identityService.approveRestaurantAdmin(id));
     }
 
+    @PostMapping("/restaurant-recovery/requests/{id}/approve")
+    public ResponseEntity<Pqrs> approveRestaurantRecovery(@PathVariable String id,
+                                                           @AuthenticationPrincipal String staffId) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(restaurantRecovery.approve(id, staffId));
+    }
+
+    @PostMapping("/restaurant-recovery/requests/{id}/reject")
+    public ResponseEntity<Pqrs> rejectRestaurantRecovery(@PathVariable String id,
+                                                          @AuthenticationPrincipal String staffId) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(restaurantRecovery.reject(id, staffId));
+    }
+
     @PostMapping("/login")
     public ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequest request,
                                               HttpServletRequest httpRequest) {
@@ -117,7 +133,8 @@ public class AuthController {
             HttpServletRequest httpRequest) {
         authService.forgotPassword(request.email(), httpRequest);
         return ResponseEntity.accepted().cacheControl(CacheControl.noStore())
-                .body(Map.of("message", "Si el correo existe, se enviará un código."));
+                .body(Map.of("message", "Si el correo corresponde a una cuenta, te enviaremos un código. "
+                        + "Las cuentas de restaurante requieren antes la aprobación de moderación."));
     }
 
     @PostMapping("/reset-password")

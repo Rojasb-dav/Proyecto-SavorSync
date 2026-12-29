@@ -174,6 +174,9 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, "/api/v1/auth/moderators").hasRole("ADMIN_SISTEMA")
                 .requestMatchers(HttpMethod.POST, "/api/v1/auth/restaurant-admin/requests/*/approve")
                         .hasRole("ADMIN_SISTEMA")
+                .requestMatchers(HttpMethod.POST, "/api/v1/auth/restaurant-recovery/requests/*/approve",
+                        "/api/v1/auth/restaurant-recovery/requests/*/reject")
+                        .hasAnyRole("MODERADOR", "ADMIN_SISTEMA")
                 .requestMatchers(HttpMethod.POST, "/api/v1/auth/restaurant-admin/request").hasRole("FOODIE")
                 .requestMatchers("/error").permitAll()
                 .anyRequest().denyAll()

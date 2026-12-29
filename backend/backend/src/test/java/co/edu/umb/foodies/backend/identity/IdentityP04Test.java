@@ -105,6 +105,7 @@ class IdentityP04Test {
         return new AuthService(users, employees, clientSessions, employeeSessions,
                 resetTokens, identities, passwords,
                 new JwtUtil("0123456789abcdef0123456789abcdef", 60_000),
-                challenges, mock(co.edu.umb.foodies.backend.service.IdentityService.class));
+                challenges, mock(co.edu.umb.foodies.backend.service.IdentityService.class),
+                mock(co.edu.umb.foodies.backend.service.RestaurantRecoveryService.class));
     }
 }

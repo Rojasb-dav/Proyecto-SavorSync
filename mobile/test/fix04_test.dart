@@ -740,7 +740,8 @@ void main() {
     await flush(tester);
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.textContaining('Contraseña actualizada'), findsOneWidget);
-    expect(shown(), const Color(0xFF12B76A));
+    // FIX-05: verde más oscuro para que se lea el texto blanco.
+    expect(shown(), const Color(0xFF087443));
     await tester.pump(const Duration(seconds: 90));
     await tester.pumpAndSettle();
   });

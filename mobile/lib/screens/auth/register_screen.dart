@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../../core/constants/colors.dart';
 import '../../core/constants/text_styles.dart';
 import '../../providers/auth_provider.dart';
+import 'auth_body.dart';
 import 'email_verification_screen.dart';
 
 import '../settings/academic_settings.dart';
@@ -115,8 +116,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
         elevation: 0,
       ),
       body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
+        child: AuthBody(
           child: Form(
             key: _formKey,
             child: Column(
@@ -140,6 +140,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 const SizedBox(height: 16),
                 DropdownButtonFormField<String>(
                   initialValue: _requestedRole,
+                  isExpanded: true,
                   decoration: const InputDecoration(
                     labelText: 'Tipo de cuenta',
                     prefixIcon: Icon(Icons.manage_accounts_outlined),

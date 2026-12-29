@@ -22,6 +22,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -49,6 +50,7 @@ public class AuthService {
     private final JwtUtil jwtUtil;
     private final EmailVerificationService challenges;
     private final IdentityService identityService;
+    private final RestaurantRecoveryService restaurantRecovery;
 
     @Transactional
     public RegistrationResponse register(RegisterRequest req, HttpServletRequest httpReq) {
@@ -290,7 +292,8 @@ public class AuthService {
         }
     }
 
-    @Transactional
+    // READ_COMMITTED: quien espera el bloqueo de la cuenta debe ver la solicitud que acaba de crear otro.
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void forgotPassword(String emailInput, HttpServletRequest request) {
         String email = normalizeEmail(emailInput);
         if (!challenges.checkRequestLimit(email, sourceAddress(request))) {
@@ -301,8 +304,12 @@ public class AuthService {
         User user = accounts.user();
         Employee employee = accounts.employee();
         if (user != null && identities.matchesForUpdate("client", user.getId(), user.getEmail(), user.getUsername())) {
-            challenges.issue(user.getId(), email, PasswordResetToken.IdentityType.client,
-                    PasswordResetToken.Purpose.PASSWORD_RESET, sourceAddress(request), true);
+            if (user.getRole() == User.Role.restaurant_admin) {
+                restaurantRecovery.request(user);
+            } else {
+                challenges.issue(user.getId(), email, PasswordResetToken.IdentityType.client,
+                        PasswordResetToken.Purpose.PASSWORD_RESET, sourceAddress(request), true);
+            }
         } else if (employee != null && identities.matchesForUpdate(
                 "employee", employee.getId(), employee.getEmail(), employee.getUsername())) {
             challenges.issue(employee.getId(), email, PasswordResetToken.IdentityType.employee,
@@ -337,6 +344,7 @@ public class AuthService {
         if (user != null) {
             user.setPassword(encoded);
             userRepository.save(user);
+            restaurantRecovery.finish(user);
             clientSessionRepository.revokeActiveByUserId(user.getId());
         } else {
             employee.setPassword(encoded);

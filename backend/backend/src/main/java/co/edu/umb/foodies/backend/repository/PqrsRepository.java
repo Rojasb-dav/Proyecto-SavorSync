@@ -18,6 +18,16 @@ public interface PqrsRepository extends JpaRepository<Pqrs, String> {
     Optional<Pqrs> findFirstByClienteIdAndAsuntoAndEstadoIn(
             String clienteId, String asunto, List<Pqrs.PqrsStatus> estados);
 
+    List<Pqrs> findByClienteIdAndAsuntoAndEstadoIn(
+            String clienteId, String asunto, List<Pqrs.PqrsStatus> estados);
+
+    @Query("select p.clienteId from Pqrs p where p.id = :id")
+    Optional<String> findOwnerId(@Param("id") String id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select p from Pqrs p where p.clienteId = :clienteId")
+    List<Pqrs> findForUpdateByClienteId(@Param("clienteId") String clienteId);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select p from Pqrs p where p.id = :id")
     Optional<Pqrs> findByIdForUpdate(@Param("id") String id);

@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 import '../../core/constants/colors.dart';
 import '../../core/constants/text_styles.dart';
 import '../../providers/auth_provider.dart';
+import '../../providers/theme_provider.dart';
 
 import '../admin/analytics_dashboard.dart';
 import '../admin/menu_management_screen.dart';
@@ -24,7 +25,10 @@ import '../auth/login_screen.dart';
 import '../home/home_screen.dart';
 
 class RoleBasedShell extends StatefulWidget {
-  const RoleBasedShell({super.key});
+  const RoleBasedShell({super.key, this.webPanels = kIsWeb});
+
+  /// Los paneles son solo de la web. Las pruebas los abren sin navegador.
+  final bool webPanels;
 
   @override
   State<RoleBasedShell> createState() => _RoleBasedShellState();
@@ -84,7 +88,7 @@ class _RoleBasedShellState extends State<RoleBasedShell> {
     }
 
     // Los paneles son solo de la web.
-    if (!kIsWeb) return const LoginScreen();
+    if (!widget.webPanels) return const LoginScreen();
 
     // 2. Administrador de Restaurante -> Panel Web / Adaptativo completo (NavigationRail)
     if (role == 'restaurant_admin') {
@@ -202,11 +206,16 @@ class _RoleBasedShellState extends State<RoleBasedShell> {
               child: const Icon(Icons.restaurant_menu_rounded, color: AppColors.primary, size: 24),
             ),
             const SizedBox(width: 12),
-            Text(title, style: AppTextStyles.title.copyWith(fontSize: 18)),
+            Flexible(
+              child: Text(title,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyles.title.copyWith(fontSize: 18)),
+            ),
           ],
         ),
         actions: [
           const NotificationBell(),
+          const _AppearanceButton(),
           Center(
             child: Padding(
               padding: const EdgeInsets.only(right: 12.0),
@@ -265,6 +274,32 @@ class _RoleBasedShellState extends State<RoleBasedShell> {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Modo claro u oscuro de los paneles. ThemeProvider lo aplica al instante y lo guarda.
+class _AppearanceButton extends StatelessWidget {
+  const _AppearanceButton();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = context.watch<ThemeProvider>();
+    return PopupMenuButton<ThemeMode>(
+      tooltip: 'Configuración',
+      icon: Icon(Icons.settings_rounded, color: context.glyph),
+      onSelected: theme.setThemeMode,
+      itemBuilder: (_) => [
+        for (final (mode, label) in const [
+          (ThemeMode.light, 'Modo claro'),
+          (ThemeMode.dark, 'Modo oscuro'),
+        ])
+          CheckedPopupMenuItem(
+            value: mode,
+            checked: theme.themeMode == mode,
+            child: Text(label),
+          ),
+      ],
     );
   }
 }

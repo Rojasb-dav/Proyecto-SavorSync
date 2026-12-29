@@ -7,6 +7,7 @@ import '../../core/constants/text_styles.dart';
 import '../../providers/auth_provider.dart';
 import '../home/home_screen.dart';
 import '../shell/role_based_shell.dart';
+import 'auth_body.dart';
 import 'forgot_password_screen.dart';
 import 'email_verification_screen.dart';
 import 'register_screen.dart';
@@ -118,153 +119,145 @@ class _LoginScreenState extends State<LoginScreen> {
 
     return Scaffold(
       body: SafeArea(
-        child: SingleChildScrollView(
+        child: AuthBody(
+          header: _Header(),
+          child: Form(
+          key: _formKey,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _Header(),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(24, 24, 24, 24),
-                child: Form(
-                  key: _formKey,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text('Bienvenido de nuevo', style: AppTextStyles.displayMedium)
-                          .animate()
-                          .fadeIn(duration: 400.ms)
-                          .slideY(begin: 0.2),
-                      const SizedBox(height: 6),
-                      Text(
-                        'Selecciona tu perfil de acceso a la plataforma SavorSync.',
-                        style: AppTextStyles.subtle,
-                      ).animate(delay: 80.ms).fadeIn(duration: 400.ms),
-                      const SizedBox(height: 20),
-                      if (auth.sessionNotice != null) ...[
-                        Text(auth.sessionNotice!, style: AppTextStyles.body),
-                        const SizedBox(height: 12),
-                      ],
+              Text('Bienvenido de nuevo', style: AppTextStyles.displayMedium)
+                  .animate()
+                  .fadeIn(duration: 400.ms)
+                  .slideY(begin: 0.2),
+              const SizedBox(height: 6),
+              Text(
+                'Selecciona tu perfil de acceso a la plataforma SavorSync.',
+                style: AppTextStyles.subtle,
+              ).animate(delay: 80.ms).fadeIn(duration: 400.ms),
+              const SizedBox(height: 20),
+              if (auth.sessionNotice != null) ...[
+                Text(auth.sessionNotice!, style: AppTextStyles.body),
+                const SizedBox(height: 12),
+              ],
 
-                      Text('El acceso se adapta al rol de tu cuenta.', style: AppTextStyles.caption),
-                      const SizedBox(height: 24),
+              Text('El acceso se adapta al rol de tu cuenta.', style: AppTextStyles.caption),
+              const SizedBox(height: 24),
 
-                      _animated(
-                        delay: 160,
-                        child: TextFormField(
-                          controller: _emailController,
-                          keyboardType: TextInputType.emailAddress,
-                          textInputAction: TextInputAction.next,
-                          decoration: InputDecoration(
-                            hintText: 'Correo electrónico',
-                            prefixIcon: const Icon(Icons.alternate_email_rounded),
-                          ),
-                          validator: (v) => (v == null || !v.contains('@'))
-                              ? 'Correo inválido'
-                              : null,
-                        ),
+              _animated(
+                delay: 160,
+                child: TextFormField(
+                  controller: _emailController,
+                  keyboardType: TextInputType.emailAddress,
+                  textInputAction: TextInputAction.next,
+                  decoration: InputDecoration(
+                    hintText: 'Correo electrónico',
+                    prefixIcon: const Icon(Icons.alternate_email_rounded),
+                  ),
+                  validator: (v) => (v == null || !v.contains('@'))
+                      ? 'Correo inválido'
+                      : null,
+                ),
+              ),
+              const SizedBox(height: 14),
+              _animated(
+                delay: 240,
+                child: TextFormField(
+                  controller: _passwordController,
+                  obscureText: _obscure,
+                  textInputAction: TextInputAction.done,
+                  onFieldSubmitted: (_) => _submit(),
+                  decoration: InputDecoration(
+                    hintText: 'Contraseña',
+                    prefixIcon: const Icon(Icons.lock_outline_rounded),
+                    suffixIcon: IconButton(
+                      icon: Icon(_obscure
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined),
+                      onPressed: () => setState(() => _obscure = !_obscure),
+                    ),
+                  ),
+                  validator: (v) => (v == null || v.isEmpty)
+                      ? 'Escribe tu contraseña'
+                      : null,
+                ),
+              ),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  onPressed: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => const ForgotPasswordScreen(),
                       ),
-                      const SizedBox(height: 14),
-                      _animated(
-                        delay: 240,
-                        child: TextFormField(
-                          controller: _passwordController,
-                          obscureText: _obscure,
-                          textInputAction: TextInputAction.done,
-                          onFieldSubmitted: (_) => _submit(),
-                          decoration: InputDecoration(
-                            hintText: 'Contraseña',
-                            prefixIcon: const Icon(Icons.lock_outline_rounded),
-                            suffixIcon: IconButton(
-                              icon: Icon(_obscure
-                                  ? Icons.visibility_outlined
-                                  : Icons.visibility_off_outlined),
-                              onPressed: () => setState(() => _obscure = !_obscure),
-                            ),
-                          ),
-                          validator: (v) => (v == null || v.isEmpty)
-                              ? 'Escribe tu contraseña'
-                              : null,
-                        ),
-                      ),
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: TextButton(
-                          onPressed: () {
-                            Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => const ForgotPasswordScreen(),
-                              ),
-                            );
-                          },
-                          child: Text(
-                            '¿Olvidaste tu contraseña?',
-                            style: AppTextStyles.caption.copyWith(
-                              color: AppColors.primary,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      _animated(
-                        delay: 320,
-                        child: _PressableScale(
-                          onTap: auth.loading ? null : _submit,
-                          child: ElevatedButton(
-                            onPressed: auth.loading ? null : _submit,
-                            child: auth.loading
-                                ? const SizedBox(
-                                    width: 22,
-                                    height: 22,
-                                    child: CircularProgressIndicator(
-                                        strokeWidth: 2.4, color: Colors.white),
-                                  )
-                                : const Text('Iniciar sesión'),
-                          ),
-                        ),
-                      ),
-
-
-
-                      TextButton(
-                        onPressed: auth.loading
-                            ? null
-                            : () => Navigator.of(context).push(MaterialPageRoute(
-                                  builder: (_) => const HomeScreen(asVisitor: true),
-                                )),
-                        child: const Text('Explorar como visitante'),
-                      ),
-                      const SizedBox(height: 16),
-                      _animated(
-                        delay: 400,
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Text('¿No tienes cuenta?', style: AppTextStyles.subtle),
-                            TextButton(
-                              onPressed: () {
-                                Navigator.of(context).push(
-                                  MaterialPageRoute(
-                                    builder: (_) => const RegisterScreen(),
-                                  ),
-                                );
-                              },
-                              child: Text(
-                                'Regístrate',
-                                style: AppTextStyles.button.copyWith(
-                                  fontSize: 14,
-                                  color: AppColors.primary,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
+                    );
+                  },
+                  child: Text(
+                    '¿Olvidaste tu contraseña?',
+                    style: AppTextStyles.caption.copyWith(
+                      color: AppColors.primary,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ),
+              const SizedBox(height: 12),
+              _animated(
+                delay: 320,
+                child: _PressableScale(
+                  onTap: auth.loading ? null : _submit,
+                  child: ElevatedButton(
+                    onPressed: auth.loading ? null : _submit,
+                    child: auth.loading
+                        ? const SizedBox(
+                            width: 22,
+                            height: 22,
+                            child: CircularProgressIndicator(
+                                strokeWidth: 2.4, color: Colors.white),
+                          )
+                        : const Text('Iniciar sesión'),
+                  ),
+                ),
+              ),
+
+
+
+              TextButton(
+                onPressed: auth.loading
+                    ? null
+                    : () => Navigator.of(context).push(MaterialPageRoute(
+                          builder: (_) => const HomeScreen(asVisitor: true),
+                        )),
+                child: const Text('Explorar como visitante'),
+              ),
+              const SizedBox(height: 16),
+              _animated(
+                delay: 400,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text('¿No tienes cuenta?', style: AppTextStyles.subtle),
+                    TextButton(
+                      onPressed: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => const RegisterScreen(),
+                          ),
+                        );
+                      },
+                      child: Text(
+                        'Regístrate',
+                        style: AppTextStyles.button.copyWith(
+                          fontSize: 14,
+                          color: AppColors.primary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ],
+          ),
           ),
         ),
       ),
@@ -282,10 +275,12 @@ class _LoginScreenState extends State<LoginScreen> {
 class _Header extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
+    final wide = isWideAuth(context);
+    final background = wide ? context.card : Theme.of(context).scaffoldBackgroundColor;
     return Stack(
       children: [
         Container(
-          height: 240,
+          height: wide ? 160 : 240,
           decoration: const BoxDecoration(
             gradient: LinearGradient(
               colors: [Color(0xFFFFB37A), AppColors.primary],
@@ -302,8 +297,8 @@ class _Header extends StatelessWidget {
                 end: Alignment.bottomCenter,
                 colors: [
                   Colors.transparent,
-                  Theme.of(context).scaffoldBackgroundColor.withValues(alpha: 0.0),
-                  Theme.of(context).scaffoldBackgroundColor,
+                  background.withValues(alpha: 0.0),
+                  background,
                 ],
                 stops: const [0.0, 0.6, 1.0],
               ),

@@ -147,6 +147,40 @@ class _PqrsManagementScreenState extends State<PqrsManagementScreen> with LiveVi
     }
   }
 
+  Future<void> _decideRecovery(String id, String account, {required bool approve}) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(approve ? 'Aprobar recuperación' : 'Rechazar recuperación'),
+        content: Text(approve
+            ? '$account\n\nSe enviará un código al correo del dueño para que cambie su contraseña.'
+            : '$account\n\nSe avisará al dueño por correo. Su contraseña no cambia.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(approve ? 'Sí, aprobar' : 'Sí, rechazar'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted || _approving) return;
+    setState(() => _approving = true);
+    var message = approve
+        ? 'Recuperación aprobada. El código se envió al correo del dueño.'
+        : 'Recuperación rechazada. Se avisará al dueño por correo.';
+    try {
+      await AuthService().decideRestaurantRecovery(id, approve: approve);
+    } catch (error) {
+      message = error.toString().replaceFirst('Exception: ', '');
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    // También tras un error: otra persona pudo decidir antes.
+    await _loadPqrs();
+    if (mounted) setState(() => _approving = false);
+  }
+
   @override
   Widget build(BuildContext context) {
     final isSystemAdmin = context.watch<AuthProvider>().user?.role == 'admin_sistema';
@@ -181,6 +215,9 @@ class _PqrsManagementScreenState extends State<PqrsManagementScreen> with LiveVi
                         final id = data['id'];
                         final isRestaurantRequest =
                             (data['asunto'] ?? data['subject']) == 'Solicitud de administración de restaurante';
+                        final isRecovery =
+                            (data['asunto'] ?? data['subject']) == 'Recuperación de contraseña de restaurante';
+                        final account = '${data['customerLabel'] ?? 'Cuenta sin identificar'}';
 
                         Color estadoColor = Colors.orange;
                         if (estado == 'en_gestion') estadoColor = Colors.blue;
@@ -245,7 +282,18 @@ class _PqrsManagementScreenState extends State<PqrsManagementScreen> with LiveVi
                                       onPressed: _approving ? null : () => _approveRestaurant(id),
                                       child: const Text('Aprobar administración'),
                                     ),
-                                if ((!isRestaurantRequest || isSystemAdmin) && estado!='cerrada')
+                                  if (isRecovery && estado == 'recibida' && id is String) ...[
+                                    TextButton(
+                                      onPressed: _approving ? null : () => _decideRecovery(id, account, approve: false),
+                                      child: const Text('Rechazar'),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    TextButton(
+                                      onPressed: _approving ? null : () => _decideRecovery(id, account, approve: true),
+                                      child: const Text('Aprobar recuperación'),
+                                    ),
+                                  ],
+                                if (!isRecovery && (!isRestaurantRequest || isSystemAdmin) && estado!='cerrada')
                                   ElevatedButton.icon(
                                     style: ElevatedButton.styleFrom(backgroundColor: isClosed ? AppColors.secondary : AppColors.primary, minimumSize: const Size(64, 54)),
                                     icon: Icon(isClosed ? Icons.edit_note_rounded : Icons.reply_rounded, color: Colors.white, size: 18),

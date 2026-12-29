@@ -2055,6 +2055,199 @@ class SessionMySqlTest {
         return http.exchange(route, method, new HttpEntity<>(body, headers(token)), String.class).getStatusCode().value();
     }
 
+    private static final String RECOVERY_SUBJECT = "Recuperación de contraseña de restaurante";
+    private static final String RECOVERY_CASES = "SELECT COUNT(*) FROM pqrs WHERE cliente_id=? AND asunto='" + RECOVERY_SUBJECT + "'";
+
+    private ResponseEntity<String> forgot(String email) {
+        return http.postForEntity("/api/v1/auth/forgot-password", Map.of("email", email), String.class);
+    }
+
+    private List<SimpleMailMessage> mailsTo(String email) {
+        ArgumentCaptor<SimpleMailMessage> captor = ArgumentCaptor.forClass(SimpleMailMessage.class);
+        org.mockito.Mockito.verify(mailSender, org.mockito.Mockito.atLeast(0)).send(captor.capture());
+        return captor.getAllValues().stream().filter(mail -> email.equalsIgnoreCase(mail.getTo()[0])).toList();
+    }
+
+    private int resetTo(String email, String code, String password) {
+        return status(HttpMethod.POST, "/api/v1/auth/reset-password", null,
+                Map.of("email", email, "code", code, "newPassword", password));
+    }
+
+    private String pendingRecovery(RegisteredUser owner) {
+        return jdbc.queryForObject("SELECT id FROM pqrs WHERE cliente_id=? AND asunto=? AND estado='recibida'",
+                String.class, owner.userId(), RECOVERY_SUBJECT);
+    }
+
+    private static String decision(String id, String action) {
+        return "/api/v1/auth/restaurant-recovery/requests/" + id + "/" + action;
+    }
+
+    @Test
+    void recoveryAnswersAreIdenticalAndOnlyTheOwnerWaitsForApproval() {
+        var owner = restaurantOwner("recOwner");
+        var foodie = registerAndVerify("recFoodie", "foodie");
+        var moderator = createEmployee("moderador", true);
+        var admin = createEmployee("admin_sistema", true);
+        int ownerMails = mailsTo(owner.email()).size(), foodieMails = mailsTo(foodie.email()).size();
+
+        var bodies = new java.util.HashSet<String>();
+        for (String email : List.of(owner.email(), foodie.email(), moderator.getEmail(), admin.getEmail(),
+                unique("nadie") + "@example.test")) {
+            var response = forgot(email);
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
+            bodies.add(response.getBody());
+        }
+        assertThat(bodies).containsExactly("{\"message\":\"Si el correo corresponde a una cuenta, te enviaremos un código. "
+                + "Las cuentas de restaurante requieren antes la aprobación de moderación.\"}");
+
+        assertThat(mailsTo(foodie.email())).hasSize(foodieMails + 1);
+        assertThat(resetTo(foodie.email(), extractCode(mailsTo(foodie.email()).get(foodieMails)).code(), "nueva-clave-1")).isEqualTo(200);
+        for (Employee employee : List.of(moderator, admin)) {
+            assertThat(mailsTo(employee.getEmail())).hasSize(1);
+            assertThat(resetTo(employee.getEmail(), extractCode(mailsTo(employee.getEmail()).get(0)).code(), "nueva-clave-1")).isEqualTo(200);
+        }
+        assertThat(mailsTo(owner.email())).hasSize(ownerMails);
+        assertThat(count("SELECT COUNT(*) FROM tokens_recuperacion WHERE identity_id=? AND purpose='PASSWORD_RESET'", owner.userId())).isZero();
+
+        String id = pendingRecovery(owner);
+        String notices = "SELECT COUNT(*) FROM notificaciones_empleado WHERE recurso='pqrs' AND recurso_id=?";
+        int staff = count("SELECT COUNT(*) FROM empleados WHERE is_active=1 AND email_verified=1");
+        assertThat(count(notices, id)).isEqualTo(staff);
+        forgot(owner.email());
+        forgot(owner.email());
+        assertThat(count(RECOVERY_CASES, owner.userId())).isOne();
+        assertThat(count(notices, id)).isEqualTo(staff);
+        assertThat(count("SELECT COUNT(*) FROM pqrs WHERE cliente_id IN (?)", foodie.userId())).isZero();
+        assertThat(jdbc.queryForMap("SELECT tipo,descripcion FROM pqrs WHERE id=?", id)).containsEntry("tipo", "peticion")
+                .hasEntrySatisfying("descripcion", text -> assertThat((String) text).contains("@" + owner.username(), owner.email().toLowerCase()));
+    }
+
+    @Test
+    void approvedRecoverySendsTheCodeOnceAndClosesAfterThePasswordChange() {
+        var owner = restaurantOwner("recFlow");
+        var foodie = registerAndVerify("recOther", "foodie");
+        var moderator = createEmployee("moderador", true);
+        String staff = login(moderator.getEmail()), admin = login(createEmployee("admin_sistema", true).getEmail());
+        int before = mailsTo(owner.email()).size();
+        forgot(owner.email());
+        String id = pendingRecovery(owner);
+
+        for (String action : List.of("approve", "reject")) {
+            assertThat(status(HttpMethod.POST, decision(id, action), foodie.token(), null)).isEqualTo(403);
+            assertThat(status(HttpMethod.POST, decision(id, action), owner.token(), null)).isEqualTo(403);
+            assertThat(status(HttpMethod.POST, decision(id, action), null, null)).isEqualTo(401);
+        }
+        for (String token : List.of(staff, admin))
+            assertThat(status(HttpMethod.PUT, "/api/v1/pqrs/" + id, token, Map.of("estado", "en_gestion"))).isEqualTo(409);
+        assertThat(status(HttpMethod.POST, "/api/v1/auth/restaurant-admin/requests/" + id + "/approve", admin, null)).isEqualTo(404);
+        for (String subject : List.of(RECOVERY_SUBJECT, " RECUPERACION  de contrasena de restaurante. "))
+            assertThat(status(HttpMethod.POST, "/api/v1/pqrs", foodie.token(),
+                    Map.of("tipo", "peticion", "asunto", subject, "descripcion", "Detalle"))).isEqualTo(400);
+        assertThat(mailsTo(owner.email())).hasSize(before);
+
+        // La solicitud esperó dos horas: los 15 minutos cuentan desde la aprobación.
+        jdbc.update("UPDATE pqrs SET created_at=NOW()-INTERVAL 2 HOUR WHERE id=?", id);
+        var limits = "SELECT COALESCE(SUM(request_count),0) FROM auth_rate_limits";
+        int used = count(limits);
+        var approved = http.exchange(decision(id, "approve"), HttpMethod.POST, new HttpEntity<>(headers(staff)), String.class);
+        assertThat(approved.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(count(limits)).isEqualTo(used);
+        assertThat(mailsTo(owner.email())).hasSize(before + 1);
+        String first = extractCode(mailsTo(owner.email()).get(before)).code();
+        assertThat(approved.getBody()).doesNotContain(first);
+        assertThat(http.exchange("/api/v1/pqrs", HttpMethod.GET, new HttpEntity<>(headers(staff)), String.class).getBody())
+                .contains(id).doesNotContain("\"" + first + "\"", "es: " + first);
+        assertThat(count("""
+                SELECT TIMESTAMPDIFF(SECOND,NOW(),expires_at) FROM tokens_recuperacion
+                WHERE identity_id=? AND purpose='PASSWORD_RESET' AND consumed_at IS NULL
+                """, owner.userId())).isBetween(840, 901);
+        assertThat(count("""
+                SELECT COUNT(*) FROM pqrs WHERE id=? AND estado='resuelta' AND empleado_id=?
+                AND ABS(TIMESTAMPDIFF(SECOND,fecha_gestion,NOW()))<60
+                """, id, moderator.getId())).isOne();
+        assertThat(count("SELECT COUNT(*) FROM historial_pqrs WHERE pqrs_id=? AND estado='resuelta' AND empleado_id=?", id, moderator.getId())).isOne();
+        for (String action : List.of("approve", "reject"))
+            assertThat(status(HttpMethod.POST, decision(id, action), admin, null)).isEqualTo(409);
+        assertThat(mailsTo(owner.email())).hasSize(before + 1);
+
+        // Código vencido a las 23 horas: el dueño pide otro sin nueva aprobación.
+        jdbc.update("UPDATE pqrs SET fecha_gestion=NOW()-INTERVAL 23 HOUR WHERE id=?", id);
+        jdbc.update("UPDATE tokens_recuperacion SET expires_at=NOW()-INTERVAL 1 MINUTE WHERE identity_id=? AND purpose='PASSWORD_RESET'", owner.userId());
+        assertThat(resetTo(owner.email(), first, "clave-nueva-1")).isEqualTo(400);
+        forgot(owner.email());
+        assertThat(mailsTo(owner.email())).hasSize(before + 2);
+        assertThat(count(RECOVERY_CASES, owner.userId())).isOne();
+        String second = extractCode(mailsTo(owner.email()).get(before + 1)).code();
+        assertThat(resetTo(owner.email(), second, "clave-nueva-1")).isEqualTo(200);
+        assertThat(currentUser(owner.token()).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(count("SELECT COUNT(*) FROM pqrs WHERE id=? AND estado='cerrada' AND fecha_cierre IS NOT NULL AND empleado_id=?",
+                id, moderator.getId())).isOne();
+
+        // La aprobación ya se usó: el siguiente intento vuelve a esperar.
+        forgot(owner.email());
+        assertThat(mailsTo(owner.email())).hasSize(before + 2);
+        assertThat(pendingRecovery(owner)).isNotEqualTo(id);
+    }
+
+    @Test
+    void recoveryApprovalExpiresAfterOneDay() {
+        var owner = restaurantOwner("recExpired");
+        String staff = login(createEmployee("moderador", true).getEmail());
+        forgot(owner.email());
+        String id = pendingRecovery(owner);
+        assertThat(status(HttpMethod.POST, decision(id, "approve"), staff, null)).isEqualTo(200);
+        int sent = mailsTo(owner.email()).size();
+        jdbc.update("UPDATE pqrs SET fecha_gestion=NOW()-INTERVAL 1441 MINUTE WHERE id=?", id);
+        forgot(owner.email());
+        assertThat(mailsTo(owner.email())).hasSize(sent);
+        assertThat(jdbc.queryForObject("SELECT estado FROM pqrs WHERE id=?", String.class, id)).isEqualTo("cerrada");
+        assertThat(pendingRecovery(owner)).isNotEqualTo(id);
+        assertThat(count(RECOVERY_CASES, owner.userId())).isEqualTo(2);
+    }
+
+    @Test
+    void rejectedRecoveryTellsTheOwnerAndAllowsANewRequest() {
+        var owner = restaurantOwner("recReject");
+        var adminAccount = createEmployee("admin_sistema", true);
+        String admin = login(adminAccount.getEmail());
+        forgot(owner.email());
+        String id = pendingRecovery(owner);
+        int before = mailsTo(owner.email()).size();
+        assertThat(status(HttpMethod.POST, decision(id, "reject"), admin, null)).isEqualTo(200);
+        assertThat(mailsTo(owner.email())).hasSize(before + 1);
+        assertThat(mailsTo(owner.email()).get(before).getText()).contains("No aprobamos").doesNotContainPattern("[0-9]{6}");
+        assertThat(count("SELECT COUNT(*) FROM pqrs WHERE id=? AND estado='cerrada' AND empleado_id=? AND fecha_gestion IS NOT NULL",
+                id, adminAccount.getId())).isOne();
+        assertThat(status(HttpMethod.POST, decision(id, "approve"), admin, null)).isEqualTo(409);
+        assertThat(count("SELECT COUNT(*) FROM tokens_recuperacion WHERE identity_id=? AND purpose='PASSWORD_RESET'", owner.userId())).isZero();
+
+        forgot(owner.email());
+        String next = pendingRecovery(owner);
+        assertThat(next).isNotEqualTo(id);
+        jdbc.update("UPDATE clientes SET is_active=0 WHERE id=?", owner.userId());
+        assertThat(status(HttpMethod.POST, decision(next, "approve"), admin, null)).isEqualTo(409);
+        assertThat(jdbc.queryForObject("SELECT estado FROM pqrs WHERE id=?", String.class, next)).isEqualTo("recibida");
+        assertThat(mailsTo(owner.email())).hasSize(before + 1);
+        assertThat(status(HttpMethod.POST, decision(UUID.randomUUID().toString(), "approve"), admin, null)).isEqualTo(404);
+    }
+
+    @Test
+    void simultaneousRecoveryRequestsAndDecisionsCountOnce() throws Exception {
+        String one = login(createEmployee("moderador", true).getEmail()), two = login(createEmployee("admin_sistema", true).getEmail());
+        for (String rival : List.of("approve", "reject", "approve", "reject")) {
+            var owner = restaurantOwner("recRace");
+            java.util.concurrent.Callable<Integer> ask = () -> forgot(owner.email()).getStatusCode().value();
+            assertThat(runTogether(ask, ask)).containsExactly(202, 202);
+            assertThat(count(RECOVERY_CASES, owner.userId())).isOne();
+            String id = pendingRecovery(owner);
+            int before = mailsTo(owner.email()).size();
+            assertThat(runTogether(() -> status(HttpMethod.POST, decision(id, "approve"), one, null),
+                    () -> status(HttpMethod.POST, decision(id, rival), two, null))).containsExactlyInAnyOrder(200, 409);
+            assertThat(mailsTo(owner.email())).hasSize(before + 1);
+            assertThat(count("SELECT COUNT(*) FROM historial_pqrs WHERE pqrs_id=?", id)).isEqualTo(2);
+        }
+    }
+
     private void assertEmployeeCanCompleteVerification(String role) {
         Employee employee = createEmployee(role, false);
         RegistrationResponse challenge = http.postForEntity("/api/v1/auth/email/verification",

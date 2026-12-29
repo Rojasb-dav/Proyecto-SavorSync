@@ -258,6 +258,17 @@ class AuthService {
     }
   }
 
+  /// Aprueba o rechaza la recuperación de contraseña de un dueño. El código solo llega a su correo.
+  Future<void> decideRestaurantRecovery(String requestId, {required bool approve}) async {
+    try {
+      final id = Uri.encodeComponent(requestId);
+      await _dio.post(
+          '/auth/restaurant-recovery/requests/$id/${approve ? 'approve' : 'reject'}');
+    } on DioException catch (error) {
+      throw Exception(_authError(error, 'No se pudo registrar la decisión.'));
+    }
+  }
+
   Future<AuthResult> _acceptSession(Object? data) async {
     if (data is! Map<String, dynamic>) {
       throw const FormatException('Respuesta de sesión inválida.');
