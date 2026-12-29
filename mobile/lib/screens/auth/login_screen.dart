@@ -281,6 +281,8 @@ class _Header extends StatelessWidget {
       children: [
         Container(
           height: wide ? 160 : 240,
+          // Un píxel menos: al centrar la tarjeta, el borde naranja asomaba bajo el degradado.
+          margin: EdgeInsets.only(bottom: wide ? 1 : 0),
           decoration: const BoxDecoration(
             gradient: LinearGradient(
               colors: [Color(0xFFFFB37A), AppColors.primary],
