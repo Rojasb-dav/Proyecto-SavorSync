@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/services/live_sync.dart';
 import '../../core/services/notification_service.dart';
+import '../../core/services/push_service.dart';
 import '../../models/notification_model.dart';
 import '../../providers/auth_provider.dart';
 import '../profile/privacy_screen.dart';
@@ -69,7 +70,11 @@ class _DeliveryPreferencesState extends State<DeliveryPreferences> {
               const Padding(
                   padding: EdgeInsets.all(16),
                   child: Text(
-                      'Los códigos de seguridad siempre se envían por separado. El correo empieza activo para reservas, PQRS, respuestas a reseñas, moderación y equipo en cuentas nuevas. Aquí puedes cambiarlo. El envío push todavía no está disponible.')),
+                      'Los códigos de seguridad siempre se envían por separado. El correo empieza activo para reservas, PQRS, respuestas a reseñas, moderación y equipo en cuentas nuevas. Aquí puedes cambiarlo.')),
+              if ((snapshot.data!['channels'] as List).contains('push'))
+                _PhoneNotices(
+                    onActive: () => setState(
+                        () => settings = NotificationService.settings())),
               for (final type
                   in (snapshot.data!['types'] as List).cast<String>())
                 ExpansionTile(title: Text(businessLabel(type)), children: [
@@ -87,7 +92,14 @@ class _DeliveryPreferencesState extends State<DeliveryPreferences> {
                           DateTime.now().millisecondsSinceEpoch ~/ 1000;
                       return SwitchListTile(
                           title: Text(labels[channel] ?? channel),
-                          subtitle: paused ? const Text('En pausa') : null,
+                          subtitle: channel == 'push' &&
+                                  enabled &&
+                                  PushService.instance.state.value ==
+                                      PushState.denied
+                              ? const Text('Bloqueado en este teléfono')
+                              : paused
+                                  ? const Text('En pausa')
+                                  : null,
                           secondary: IconButton(
                               tooltip:
                                   paused ? 'Reanudar' : 'Silenciar una hora',
@@ -105,6 +117,47 @@ class _DeliveryPreferencesState extends State<DeliveryPreferences> {
                 ]),
             ]);
           }));
+}
+
+/// Estado real de los avisos push en este equipo.
+class _PhoneNotices extends StatelessWidget {
+  const _PhoneNotices({required this.onActive});
+  final VoidCallback onActive;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<PushState>(
+      valueListenable: PushService.instance.state,
+      builder: (context, state, _) {
+        final (icon, text) = switch (state) {
+          PushState.active => (
+              Icons.notifications_active_outlined,
+              'Este teléfono está registrado para recibir avisos push, también con la app cerrada.'
+            ),
+          PushState.denied => (
+              Icons.notifications_off_outlined,
+              'Este teléfono tiene bloqueadas las notificaciones de SavorSync. Actívalas en Ajustes > Aplicaciones > SavorSync > Notificaciones y vuelve a comprobar.'
+            ),
+          PushState.unsupported => (
+              Icons.phone_android_outlined,
+              'Los avisos push llegan a la app de SavorSync para Android. Este equipo no los recibe.'
+            ),
+          _ => (
+              Icons.notifications_none_outlined,
+              'Este teléfono todavía no está registrado para recibir avisos push.'
+            ),
+        };
+        return ListTile(
+            leading: Icon(icon),
+            title: Text(text),
+            trailing: state == PushState.active || state == PushState.unsupported
+                ? null
+                : TextButton(
+                    onPressed: () async {
+                      await PushService.instance.activate();
+                      if (context.mounted) onActive();
+                    },
+                    child: const Text('Comprobar')));
+      });
 }
 
 class NotificationBell extends StatefulWidget {

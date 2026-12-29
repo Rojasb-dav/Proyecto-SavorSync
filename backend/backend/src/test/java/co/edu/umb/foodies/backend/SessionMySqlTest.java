@@ -85,6 +85,7 @@ class SessionMySqlTest {
     @Autowired private PostService postService;
     @Autowired private CloudinaryAssetRegistry assetRegistry;
     @Autowired private AccountIdentityRegistry identities;
+    @Autowired private co.edu.umb.foodies.backend.service.PushTokenCipher pushCipher;
     @Autowired private UserRepository users;
     @Autowired private EmployeeRepository employees;
     @Autowired private ClientSessionRepository clientSessions;
@@ -1678,6 +1679,60 @@ class SessionMySqlTest {
         authService.logout(actor.token());
         assertThat(count(active,actor.userId())).isZero();
         worker.expire();
+    }
+
+    @Test
+    void aLikeReachesTheRegisteredPhoneOnceAndStopsAfterLogout() throws Exception {
+        var author=registerAndVerify("pushown","foodie");
+        var fan=registerAndVerify("pushfan","foodie");
+        var other=registerAndVerify("pushoth","foodie");
+        String installation=UUID.randomUUID().toString();
+        String token="equipo-sintetico-"+UUID.randomUUID();
+        assertThat(status(HttpMethod.PUT,"/api/v1/inbox/devices/"+installation,author.token(),Map.of("token",token))).isEqualTo(200);
+        String post=postService.createPost(PostDTO.builder().content("Muy rico").build(),author.userId()).getId();
+        String pushes="SELECT COUNT(*) FROM entregas_aviso e JOIN notificaciones_cliente n ON n.id=e.aviso_cliente WHERE n.cliente_id=? AND e.canal='push'";
+        assertThat(count(pushes,author.userId())).isZero();
+        assertThat(status(HttpMethod.POST,"/api/v1/posts/"+post+"/like",fan.token(),null)).isEqualTo(200);
+        assertThat(count(pushes+" AND n.tipo='like'",author.userId())).isOne();
+
+        var fcm=mock(co.edu.umb.foodies.backend.service.FcmClient.class);
+        when(fcm.ready()).thenReturn(true);
+        when(fcm.send(any(),any(),any(),any())).thenReturn(co.edu.umb.foodies.backend.service.DeliveryEvents.Result.ACCEPTED);
+        var worker=new co.edu.umb.foodies.backend.service.NoticeOutbox(jdbc,transaction,
+            List.of(new co.edu.umb.foodies.backend.service.PushTransport(jdbc,pushCipher,fcm)));
+        jdbc.update("UPDATE entregas_aviso SET siguiente=IF(aviso_cliente IN (SELECT id FROM notificaciones_cliente WHERE cliente_id=?),NOW(6),NOW()+INTERVAL 1 HOUR) WHERE estado='pendiente'",author.userId());
+        worker.drain();
+        worker.drain();
+        org.mockito.Mockito.verify(fcm,times(1)).send(token,"Nueva actividad en publicaciones","Abre SavorSync para ver el detalle.",
+            Map.of("recurso","post","recurso_id",post));
+        assertThat(count(pushes+" AND e.estado='aceptada' AND e.intentos=1",author.userId())).isOne();
+
+        assertThat(status(HttpMethod.POST,"/api/v1/auth/logout",author.token(),null)).isEqualTo(200);
+        assertThat(status(HttpMethod.POST,"/api/v1/posts/"+post+"/like",other.token(),null)).isEqualTo(200);
+        assertThat(count("SELECT COUNT(*) FROM notificaciones_cliente WHERE cliente_id=? AND tipo='like'",author.userId())).isEqualTo(2);
+        assertThat(count(pushes,author.userId())).isOne();
+    }
+
+    @Test
+    void registeringAPhoneEnablesPushButNeverReactivatesWhatWasTurnedOff(){
+        var user=registerAndVerify("pushpref","foodie");
+        var fan=registerAndVerify("pushpfan","foodie");
+        String settings="/api/v1/inbox/preferences", device="/api/v1/inbox/devices/"+UUID.randomUUID();
+        String enabled="SELECT COUNT(*) FROM preferencias_aviso WHERE cliente_id=? AND canal='push' AND habilitada=1";
+        assertThat(count(enabled,user.userId())).isZero();
+        assertThat(status(HttpMethod.PUT,settings,user.token(),Map.of("type","like","channel","push","enabled",false))).isEqualTo(200);
+        assertThat(status(HttpMethod.PUT,device,user.token(),Map.of("token",UUID.randomUUID().toString()))).isEqualTo(200);
+        assertThat(jdbc.queryForList("SELECT tipo FROM preferencias_aviso WHERE cliente_id=? AND canal='push' AND habilitada=1",String.class,user.userId()))
+            .containsExactlyInAnyOrder("comentario","seguidor","reserva","respuesta_resena","pqrs");
+
+        assertThat(status(HttpMethod.PUT,settings,user.token(),Map.of("type","comentario","channel","push","enabled",false))).isEqualTo(200);
+        assertThat(status(HttpMethod.PUT,device,user.token(),Map.of("token",UUID.randomUUID().toString()))).isEqualTo(200);
+        assertThat(count(enabled,user.userId())).isEqualTo(4);
+        assertThat(count(enabled+" AND tipo IN ('like','comentario')",user.userId())).isZero();
+
+        String post=postService.createPost(PostDTO.builder().content("Sin push").build(),user.userId()).getId();
+        assertThat(status(HttpMethod.POST,"/api/v1/posts/"+post+"/like",fan.token(),null)).isEqualTo(200);
+        assertThat(count("SELECT COUNT(*) FROM entregas_aviso e JOIN notificaciones_cliente n ON n.id=e.aviso_cliente WHERE n.cliente_id=? AND e.canal='push'",user.userId())).isZero();
     }
 
     private Map<String,Object> legalBody(String owner){

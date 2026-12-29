@@ -5,6 +5,11 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// El archivo de Firebase es privado. Sin él, la app compila y funciona sin push.
+if (file("google-services.json").isFile) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
 val signingKeys = listOf("SAVORSYNC_KEYSTORE", "SAVORSYNC_STORE_PASSWORD", "SAVORSYNC_KEY_ALIAS", "SAVORSYNC_KEY_PASSWORD")
 val signingValues = signingKeys.map { System.getenv(it) }
 val releaseReady = signingValues.all { !it.isNullOrBlank() } && file(signingValues[0]!!).isFile

@@ -1,17 +1,22 @@
+import 'dart:async';
+
 import '../core/services/live_sync.dart';
 import '../core/services/api_service.dart';
 import 'package:flutter/foundation.dart';
 
 import '../core/services/auth_service.dart';
+import '../core/services/push_service.dart';
 import '../models/user_model.dart';
 
 enum AuthStatus { unknown, authenticated, unauthenticated, unavailable }
 
 class AuthProvider extends ChangeNotifier {
-  AuthProvider({AuthService? authService})
-      : _authService = authService ?? AuthService();
+  AuthProvider({AuthService? authService, PushService? push})
+      : _authService = authService ?? AuthService(),
+        _push = push ?? PushService.instance;
 
   final AuthService _authService;
+  final PushService _push;
 
   AuthStatus _status = AuthStatus.unknown;
   UserModel? _user;
@@ -60,6 +65,7 @@ class AuthProvider extends ChangeNotifier {
       _status = _user == null
           ? AuthStatus.unauthenticated
           : AuthStatus.authenticated;
+      _startPush();
     } on WebOnlyAccountException catch (error) {
       _user = null;
       _status = AuthStatus.unauthenticated;
@@ -83,6 +89,7 @@ class AuthProvider extends ChangeNotifier {
       _error = null;
       await _authService.clearPendingVerification();
       _clearPendingVerification();
+      _startPush();
       return true;
     } catch (error) {
       _error = _message(error);
@@ -214,6 +221,7 @@ class AuthProvider extends ChangeNotifier {
       _sessionNotice = null;
       await _authService.clearPendingVerification();
       _clearPendingVerification();
+      _startPush();
       return true;
     } on WebOnlyAccountException catch (error) {
       // El correo quedó verificado: el código ya no sirve y la cuenta sigue en la web.
@@ -235,6 +243,7 @@ class AuthProvider extends ChangeNotifier {
     _setLoading(true);
     try {
       LiveSync.stop();
+      await _push.release();
       final confirmed = await _authService.logout();
       _sessionNotice = confirmed
           ? null
@@ -254,8 +263,14 @@ class AuthProvider extends ChangeNotifier {
     catch (_) { _sessionNotice='No se pudo vaciar la copia pública.'; }
   }
 
+  /// No se espera: el permiso o la red nunca retrasan la entrada.
+  void _startPush() {
+    if (_user?.role == 'foodie') unawaited(_push.activate());
+  }
+
   void forceLogout() {
     LiveSync.stop();
+    unawaited(_push.forget());
     _forgetFeed();
     _user = null;
     _status = AuthStatus.unauthenticated;

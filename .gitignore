@@ -32,3 +32,7 @@ Thumbs.db
 /backend/backend/uploads/
 /backend/backend/test-out*.txt
 /tatus
+
+# Firebase: archivos privados
+google-services.json
+firebase-servidor.json

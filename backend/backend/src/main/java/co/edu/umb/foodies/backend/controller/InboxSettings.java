@@ -1,16 +1,10 @@
 package co.edu.umb.foodies.backend.controller;
 
 import co.edu.umb.foodies.backend.security.jwt.JwtUtil;
+import co.edu.umb.foodies.backend.service.PushTokenCipher;
 import jakarta.servlet.http.HttpServletRequest;
-import java.nio.charset.StandardCharsets;
-import java.security.*;
-import java.time.*;
+import java.security.GeneralSecurityException;
 import java.util.*;
-import javax.crypto.Cipher;
-import javax.crypto.Mac;
-import javax.crypto.spec.GCMParameterSpec;
-import javax.crypto.spec.SecretKeySpec;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,12 +16,13 @@ import org.springframework.web.server.ResponseStatusException;
 public class InboxSettings {
     private final JdbcTemplate db;
     private final JwtUtil jwt;
-    private final byte[] key;
-    private final SecureRandom random = new SecureRandom();
-    public InboxSettings(JdbcTemplate db, JwtUtil jwt, @Value("${app.push.key:}") String encoded) {
+    private final PushTokenCipher cipher;
+    /** Push se activa al registrar el teléfono, salvo lo que la persona ya haya decidido. */
+    private static final List<String> PUSH_DEFAULTS=List.of("like","comentario","seguidor","reserva","respuesta_resena","pqrs");
+    public InboxSettings(JdbcTemplate db, JwtUtil jwt, PushTokenCipher cipher) {
         this.db=db;
         this.jwt=jwt;
-        this.key=Base64.getDecoder().decode(encoded);
+        this.cipher=cipher;
     }
 
     private boolean staff(HttpServletRequest r) {
@@ -66,7 +61,7 @@ public class InboxSettings {
     @Transactional
     public void register(HttpServletRequest r,@PathVariable UUID installation,@RequestBody Registration device)
             throws GeneralSecurityException {
-        if(key.length!=32) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
+        if(!cipher.ready()) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
         if(device.token==null || !device.token.matches("[A-Za-z0-9_:.~-]{32,4096}"))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         String user=r.getUserPrincipal().getName();
@@ -76,17 +71,8 @@ public class InboxSettings {
         String id=installation.toString();
         var existing=db.queryForList("SELECT cliente_id FROM dispositivos_push WHERE instalacion=? FOR UPDATE",String.class,id);
         if(!existing.isEmpty() && !existing.get(0).equals(user))throw new ResponseStatusException(HttpStatus.CONFLICT);
-        byte[] plain=device.token.getBytes(StandardCharsets.UTF_8);
-        Mac mac=Mac.getInstance("HmacSHA256");
-        mac.init(new SecretKeySpec(key,"HmacSHA256"));
-        byte[] fingerprint=mac.doFinal(plain);
-        byte[] nonce=new byte[12];random.nextBytes(nonce);
-        Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
-        cipher.init(Cipher.ENCRYPT_MODE,new SecretKeySpec(mac.doFinal("push-key-v1".getBytes(StandardCharsets.US_ASCII)),"AES"),new GCMParameterSpec(128,nonce));
-        cipher.updateAAD((user+":"+id).getBytes(StandardCharsets.UTF_8));
-        byte[] payload=cipher.doFinal(plain);
-        Arrays.fill(plain,(byte)0);
-        byte[] encrypted=java.nio.ByteBuffer.allocate(12+payload.length).put(nonce).put(payload).array();
+        byte[] fingerprint=cipher.fingerprint(device.token);
+        byte[] encrypted=cipher.encrypt(device.token,user,id);
         try {
             if(existing.isEmpty())
                 db.update("INSERT INTO dispositivos_push(id,cliente_id,sesion_id,instalacion,plataforma,cifrado,version_clave,huella) VALUES(UUID(),?,?,?,'android',?,1,?)",user,sessions.get(0),id,encrypted,fingerprint);
@@ -97,6 +83,8 @@ public class InboxSettings {
         } catch(org.springframework.dao.DuplicateKeyException conflict) {
             throw new ResponseStatusException(HttpStatus.CONFLICT);
         }
+        for(String type:PUSH_DEFAULTS)
+            db.update("INSERT INTO preferencias_aviso(id,cliente_id,canal,tipo,habilitada) VALUES(UUID(),?,'push',?,1) ON DUPLICATE KEY UPDATE id=id",user,type);
     }
     @DeleteMapping("/devices/{installation}")
     @Transactional

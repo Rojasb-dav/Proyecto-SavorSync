@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import 'core/constants/colors.dart';
 import 'core/constants/text_styles.dart';
 import 'core/services/api_service.dart';
+import 'core/services/push_service.dart';
 import 'providers/auth_provider.dart';
 import 'providers/theme_provider.dart';
 import 'screens/auth/login_screen.dart';
@@ -43,6 +44,32 @@ class SavorSyncApp extends StatefulWidget {
 
 class _SavorSyncAppState extends State<SavorSyncApp> {
   final _navigatorKey = GlobalKey<NavigatorState>();
+  final _push = PushService.instance;
+
+  @override
+  void initState() {
+    super.initState();
+    _push.opened.addListener(_askLogin);
+    _push.watch();
+  }
+
+  @override
+  void dispose() {
+    _push.opened.removeListener(_askLogin);
+    super.dispose();
+  }
+
+  /// Aviso tocado sin sesión. Con sesión, RoleBasedShell abre la bandeja.
+  void _askLogin() {
+    final context = _navigatorKey.currentContext;
+    if (!_push.opened.value || context == null) return;
+    if (context.read<AuthProvider>().status != AuthStatus.unauthenticated) return;
+    _push.opened.value = false;
+    _navigatorKey.currentState?.pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const LoginScreen()),
+      (_) => false,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {

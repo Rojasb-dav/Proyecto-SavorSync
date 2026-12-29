@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import '../../core/services/live_sync.dart';
+import '../../core/services/push_service.dart';
 import '../notifications/notification_center_screen.dart';
 import 'package:provider/provider.dart';
 
@@ -35,9 +36,24 @@ class _RoleBasedShellState extends State<RoleBasedShell> {
   void initState(){
     super.initState();
     if(context.read<AuthProvider>().user!=null) LiveSync.start();
+    _push.opened.addListener(_openInbox);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _openInbox());
   }
   @override
-  void dispose(){LiveSync.stop();super.dispose();}
+  void dispose(){
+    _push.opened.removeListener(_openInbox);
+    LiveSync.stop();
+    super.dispose();
+  }
+
+  final _push = PushService.instance;
+
+  void _openInbox() {
+    if (!mounted || !_push.opened.value || context.read<AuthProvider>().user == null) return;
+    _push.opened.value = false;
+    Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => const NotificationCenterScreen()));
+  }
 
   @override
   Widget build(BuildContext context) {

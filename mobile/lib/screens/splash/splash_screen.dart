@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/constants/colors.dart';
 import '../../core/constants/text_styles.dart';
+import '../../core/services/push_service.dart';
 import '../../providers/auth_provider.dart';
 import '../auth/login_screen.dart';
 import '../shell/role_based_shell.dart';
@@ -65,6 +66,8 @@ class _SplashScreenState extends State<SplashScreen> {
   void _open(Widget next) {
     if (_redirected) return;
     _redirected = true;
+    // Sin sesión, tocar un aviso termina en el inicio de sesión.
+    if (next is LoginScreen) PushService.instance.opened.value = false;
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(builder: (_) => next),
     );

@@ -50,8 +50,8 @@ public class NoticeEmailTransport implements NoticeOutbox.Transport {
         return "Reserva en "+venue+" para el "+when+"\nEstado: "+state+"\n\n";
     }
 
-    static DeliveryEvents.Result dispatch(String address,String resource,String detail,SecurityEmailProvider provider){
-        String subject=switch(java.util.Objects.toString(resource,"")){
+    static String subject(String resource){
+        return switch(java.util.Objects.toString(resource,"")){
             case "pqrs" -> "Actualización de tu solicitud";
             case "reservation" -> "Actualización de reserva";
             case "restaurant" -> "Actualización del establecimiento";
@@ -63,7 +63,10 @@ public class NoticeEmailTransport implements NoticeOutbox.Transport {
             case "report" -> "Contenido pendiente de revisión";
             default -> "Nueva actividad en SavorSync";
         };
-        var delivery=provider.send(new SecurityEmailEvent(address,subject,detail+
+    }
+
+    static DeliveryEvents.Result dispatch(String address,String resource,String detail,SecurityEmailProvider provider){
+        var delivery=provider.send(new SecurityEmailEvent(address,subject(resource),detail+
             "Abre SavorSync e inicia sesión para consultar tu bandeja de notificaciones. Puedes cambiar las preferencias en Configuración."));
         return switch(delivery){
             case ACCEPTED -> DeliveryEvents.Result.ACCEPTED;

@@ -2,6 +2,10 @@ package co.edu.umb.savorsync
 
 import io.flutter.embedding.android.FlutterActivity
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.os.Build
+import android.os.Bundle
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -15,6 +19,16 @@ import javax.crypto.spec.GCMParameterSpec
 
 class MainActivity : FlutterActivity() {
     private val alias = "savorsync.session.v1"
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            getSystemService(NotificationManager::class.java).createNotificationChannel(
+                NotificationChannel("savorsync_avisos", "Avisos de SavorSync", NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = "Me gusta, comentarios, seguidores, publicaciones y reservas"
+                })
+        }
+    }
 
     private fun key(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
