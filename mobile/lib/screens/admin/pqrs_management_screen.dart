@@ -184,6 +184,8 @@ class _PqrsManagementScreenState extends State<PqrsManagementScreen> with LiveVi
   @override
   Widget build(BuildContext context) {
     final isSystemAdmin = context.watch<AuthProvider>().user?.role == 'admin_sistema';
+    // Se leen aquí: con el context de la lista, las tarjetas no se rehacen al cambiar de tema.
+    final card = context.card, line = context.line, inset = context.inset;
     return Scaffold(
       appBar: AppBar(title: const Text('Bandeja de Gestión PQRS')),
       body: Center(
@@ -226,9 +228,9 @@ class _PqrsManagementScreenState extends State<PqrsManagementScreen> with LiveVi
                         return Container(
                           padding: const EdgeInsets.all(20),
                           decoration: BoxDecoration(
-                            color: context.card,
+                            color: card,
                             borderRadius: BorderRadius.circular(16),
-                            border: Border.all(color: context.line),
+                            border: Border.all(color: line),
                             boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 4)],
                           ),
                           child: Column(
@@ -268,7 +270,7 @@ class _PqrsManagementScreenState extends State<PqrsManagementScreen> with LiveVi
                                 width: double.infinity,
                                 padding: const EdgeInsets.all(12),
                                 decoration: BoxDecoration(
-                                  color: context.inset,
+                                  color: inset,
                                   borderRadius: BorderRadius.circular(10),
                                 ),
                                 child: Text(data['description'] ?? data['descripcion'] ?? '', style: AppTextStyles.body),
